@@ -72,3 +72,24 @@ Authorization: Bearer {{token}}
 ### Consultar en SUNAT el CDR de una factura en Error (solo producción, credenciales SOL reales)
 POST {{api}}/api/comprobantes/1/consultar-cdr
 Authorization: Bearer {{token}}
+
+### Nota de crédito: anular todo el comprobante 1 (debe estar aceptado por SUNAT)
+POST {{api}}/api/comprobantes/1/notas-credito
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "motivo": "AnulacionOperacion",
+  "sustento": "Venta anulada a pedido del cliente"
+}
+
+### Nota de crédito: devolver una unidad de la línea 1 del comprobante 2
+POST {{api}}/api/comprobantes/2/notas-credito
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "motivo": "DevolucionPorItem",
+  "sustento": "El cliente devolvió una unidad",
+  "items": [{ "orden": 1, "cantidad": 1 }]
+}

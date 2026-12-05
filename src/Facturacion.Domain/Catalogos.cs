@@ -5,6 +5,19 @@ public enum TipoComprobante
 {
     Factura = 1,
     Boleta = 3,
+    NotaCredito = 7,
+}
+
+/// <summary>
+/// Catálogo 09 de SUNAT: motivo de la nota de crédito. Solo los que anulan o devuelven
+/// ítems del comprobante original; descuentos y bonificaciones usan otra estructura.
+/// </summary>
+public enum MotivoNotaCredito
+{
+    AnulacionOperacion = 1,
+    AnulacionErrorRuc = 2,
+    DevolucionTotal = 6,
+    DevolucionPorItem = 7,
 }
 
 /// <summary>Catálogo 06 de SUNAT: tipo de documento de identidad.</summary>
@@ -34,6 +47,20 @@ public static class Catalogos
     public static string Codigo(this TipoComprobante tipo) => ((int)tipo).ToString("00");
 
     public static string Codigo(this TipoDocumentoIdentidad tipo) => ((int)tipo).ToString();
+
+    public static string Codigo(this MotivoNotaCredito motivo) => ((int)motivo).ToString("00");
+
+    public static string Descripcion(this MotivoNotaCredito motivo) => motivo switch
+    {
+        MotivoNotaCredito.AnulacionOperacion => "Anulación de la operación",
+        MotivoNotaCredito.AnulacionErrorRuc => "Anulación por error en el RUC",
+        MotivoNotaCredito.DevolucionTotal => "Devolución total",
+        MotivoNotaCredito.DevolucionPorItem => "Devolución por ítem",
+        _ => motivo.ToString(),
+    };
+
+    /// <summary>Los motivos que acreditan el comprobante completo (todas sus líneas, cantidad total).</summary>
+    public static bool EsTotal(this MotivoNotaCredito motivo) => motivo != MotivoNotaCredito.DevolucionPorItem;
 
     /// <summary>Catálogo 51: venta interna.</summary>
     public const string TipoOperacionVentaInterna = "0101";

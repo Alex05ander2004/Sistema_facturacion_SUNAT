@@ -11,7 +11,7 @@ export default function Clientes() {
   return (
     <>
       <Encabezado titulo="Clientes" descripcion="Las facturas solo se emiten a clientes con RUC." />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Suspense fallback={<Cargando />}>
           <Tabla />
         </Suspense>

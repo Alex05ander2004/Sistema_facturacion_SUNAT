@@ -116,17 +116,38 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("character(3)")
                         .IsFixedLength();
 
+                    b.Property<string>("MotivoNota")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<string>("ObservacionesSunat")
                         .HasColumnType("text");
 
                     b.Property<DateTimeOffset?>("ProximoIntento")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateOnly?>("ReferenciaFecha")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("ReferenciaId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReferenciaNumero")
+                        .HasMaxLength(13)
+                        .HasColumnType("character varying(13)");
+
+                    b.Property<int?>("ReferenciaTipo")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Serie")
                         .IsRequired()
                         .HasMaxLength(4)
                         .HasColumnType("character(4)")
                         .IsFixedLength();
+
+                    b.Property<string>("SustentoNota")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
 
                     b.Property<int>("Tipo")
                         .HasColumnType("integer");
@@ -147,6 +168,8 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReferenciaId");
 
                     b.HasIndex("Estado", "ProximoIntento");
 
@@ -329,6 +352,11 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
 
             modelBuilder.Entity("Facturacion.Domain.Comprobante", b =>
                 {
+                    b.HasOne("Facturacion.Domain.Comprobante", null)
+                        .WithMany()
+                        .HasForeignKey("ReferenciaId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.OwnsMany("Facturacion.Domain.ComprobanteLinea", "Lineas", b1 =>
                         {
                             b1.Property<int>("Id")
@@ -357,6 +385,9 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                                 .HasColumnType("numeric(12,2)");
 
                             b1.Property<int>("Orden")
+                                .HasColumnType("integer");
+
+                            b1.Property<int?>("OrdenOriginal")
                                 .HasColumnType("integer");
 
                             b1.Property<decimal>("PrecioUnitario")

@@ -9,7 +9,9 @@ import { COOKIE_SESION, type Rol } from "./token";
  */
 export const API_URL = process.env.API_URL ?? "http://localhost:5176";
 
-export type TipoComprobante = "Factura" | "Boleta";
+export type TipoComprobante = "Factura" | "Boleta" | "NotaCredito";
+/** Catálogo 09 de SUNAT, los motivos que el sistema emite. */
+export type MotivoNota = "AnulacionOperacion" | "AnulacionErrorRuc" | "DevolucionTotal" | "DevolucionPorItem";
 export type TipoDocumento = "SinDocumento" | "Dni" | "Ruc";
 export type EstadoSunat = "Pendiente" | "Aceptado" | "Rechazado" | "Error";
 
@@ -54,6 +56,8 @@ export interface ComprobanteResumen {
   cliente: string;
   total: number;
   estado: EstadoSunat;
+  /** En una nota de crédito: número del comprobante que modifica. */
+  referencia: string | null;
 }
 
 export interface LineaDetalle {
@@ -66,6 +70,30 @@ export interface LineaDetalle {
   precioUnitario: number;
   valorVenta: number;
   igv: number;
+  /** Cantidad ya devuelta con notas de crédito no rechazadas. */
+  acreditado: number;
+  /** Valor de venta (sin IGV) e IGV ya acreditados de la línea. */
+  valorAcreditado: number;
+  igvAcreditado: number;
+}
+
+export interface DatosNota {
+  referenciaId: number;
+  referenciaTipo: TipoComprobante;
+  referenciaNumero: string;
+  referenciaFecha: string;
+  motivo: MotivoNota;
+  motivoDescripcion: string;
+  sustento: string;
+}
+
+export interface NotaVinculada {
+  id: number;
+  numero: string;
+  fechaEmision: string;
+  motivo: MotivoNota;
+  total: number;
+  estado: EstadoSunat;
 }
 
 export interface ComprobanteDetalle {
@@ -92,6 +120,10 @@ export interface ComprobanteDetalle {
     fechaRespuesta: string | null;
   };
   lineas: LineaDetalle[];
+  /** Solo en notas de crédito. */
+  nota: DatosNota | null;
+  /** En facturas y boletas: sus notas de crédito. */
+  notas: NotaVinculada[];
 }
 
 /** Error que la API devolvió con un motivo legible (ProblemDetails.title). */
@@ -182,6 +214,10 @@ export const api = {
 
   emitir: (cuerpo: { serie: string; clienteId: number; items: { productoId: number; cantidad: number }[] }) =>
     pedir<ComprobanteDetalle>("/api/comprobantes", { method: "POST", body: JSON.stringify(cuerpo) }),
+  emitirNota: (
+    id: number,
+    cuerpo: { motivo: MotivoNota; sustento: string; items?: { orden: number; cantidad: number }[] },
+  ) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-credito`, { method: "POST", body: JSON.stringify(cuerpo) }),
   enviar: (id: number) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/enviar`, { method: "POST" }),
   consultarCdr: (id: number) =>
     pedir<{ actualizado: boolean; codigo: string | null; mensaje: string; comprobante: ComprobanteDetalle }>(

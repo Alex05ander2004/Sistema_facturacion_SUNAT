@@ -2,8 +2,19 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Cargando, EstadoSunat } from "@/components/ui";
-import { api, ErrorApi } from "@/lib/api";
-import { ESTADOS, formatoFecha, formatoFechaHora, formatoSoles, TIPOS_DOCUMENTO, UNIDADES } from "@/lib/formato";
+import { api, type ComprobanteDetalle, ErrorApi } from "@/lib/api";
+import {
+  ESTADOS,
+  formatoCredito,
+  formatoFecha,
+  formatoFechaHora,
+  formatoSoles,
+  MOTIVOS_NOTA,
+  redondear,
+  TIPOS_COMPROBANTE,
+  TIPOS_DOCUMENTO,
+  UNIDADES,
+} from "@/lib/formato";
 import { BotonConsultar } from "./boton-consultar";
 import { BotonEnviar } from "./boton-enviar";
 
@@ -35,6 +46,8 @@ export default function DetalleComprobante({ params }: PageProps<"/comprobantes/
 async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params">) {
   const c = await cargar((await params).id);
   const archivo = (tipo: string) => `/comprobantes/${c.id}/archivo/${tipo}`;
+  const esNota = c.tipo === "NotaCredito";
+  const hayDevoluciones = c.lineas.some((l) => l.acreditado > 0);
 
   return (
     <>
@@ -42,7 +55,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
       <header className="mt-3 mb-7 flex flex-wrap items-end gap-x-5 gap-y-2">
         <h1 className="leading-none">
           <span className="block text-lg font-semibold text-texto-suave">
-            {c.tipo === "Factura" ? "Factura electrónica" : "Boleta de venta electrónica"}
+            {TIPOS_COMPROBANTE[c.tipo].largo}
           </span>
           <span className="numero text-[40px] font-bold text-numeradora">{c.numero}</span>
         </h1>
@@ -52,7 +65,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
         </div>
       </header>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-6">
           <section className="tarjeta grid gap-4 p-5 sm:grid-cols-3">
             <Dato etiqueta="Cliente" valor={c.clienteRazonSocial} className="sm:col-span-2" />
@@ -66,12 +79,15 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
             />
           </section>
 
+          {c.nota && <Modifica nota={c.nota} />}
+
           <section className="tarjeta overflow-x-auto">
             <table className="libro">
               <thead>
                 <tr>
                   <th>Descripción</th>
-                  <th className="text-right">Cantidad</th>
+                  <th className="text-right">{esNota ? "Cantidad acreditada" : "Cantidad"}</th>
+                  {hayDevoluciones && <th className="text-right">Devuelto</th>}
                   <th className="text-right">P. unit. (con IGV)</th>
                   <th className="text-right">Valor venta</th>
                   <th className="text-right">IGV</th>
@@ -87,6 +103,11 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
                     <td className="monto text-right whitespace-nowrap">
                       {l.cantidad} <span className="text-[13px] text-texto-suave">{UNIDADES[l.unidadMedida] ?? l.unidadMedida}</span>
                     </td>
+                    {hayDevoluciones && (
+                      <td className={`monto text-right whitespace-nowrap ${l.acreditado > 0 ? "text-numeradora" : "text-texto-suave"}`}>
+                        {l.acreditado > 0 ? (l.acreditado === l.cantidad ? "Todo" : l.acreditado) : "—"}
+                      </td>
+                    )}
                     <td className="monto text-right whitespace-nowrap">{formatoSoles(l.precioUnitario)}</td>
                     <td className="monto text-right whitespace-nowrap">{formatoSoles(l.valorVenta)}</td>
                     <td className="monto text-right whitespace-nowrap">{formatoSoles(l.igv)}</td>
@@ -97,7 +118,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
             <dl className="monto ml-auto w-72 space-y-1.5 border-t-[3px] border-double border-renglon px-4 py-3">
               <Total etiqueta="Op. gravada" valor={c.totalGravado} />
               <Total etiqueta="IGV (18%)" valor={c.totalIgv} />
-              <Total etiqueta="Importe total" valor={c.total} fuerte />
+              <Total etiqueta={esNota ? "Importe acreditado" : "Importe total"} valor={c.total} fuerte credito={esNota} />
             </dl>
           </section>
 
@@ -135,10 +156,13 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
               {c.sunat.proximoIntento && <div>Próximo reintento: {formatoFechaHora(c.sunat.proximoIntento)}</div>}
             </dl>
             {c.estado === "Pendiente" && <BotonEnviar id={c.id} />}
-            {c.tipo === "Factura" && (c.estado === "Error" || (c.estado === "Pendiente" && c.sunat.intentos > 0)) && (
+            {/* SUNAT responde la consulta para facturas y sus notas: las que van en serie F. */}
+            {c.numero.startsWith("F") && (c.estado === "Error" || (c.estado === "Pendiente" && c.sunat.intentos > 0)) && (
               <BotonConsultar id={c.id} />
             )}
           </section>
+
+          {!esNota && (c.estado === "Aceptado" || c.notas.length > 0) && <NotasDeCredito c={c} />}
 
           <section className="tarjeta space-y-3 p-5">
             <h2 className="font-bold text-texto">Archivos</h2>
@@ -176,11 +200,108 @@ function Dato({ etiqueta, valor, className = "" }: { etiqueta: string; valor: st
   );
 }
 
-function Total({ etiqueta, valor, fuerte = false }: { etiqueta: string; valor: number; fuerte?: boolean }) {
+function Total({
+  etiqueta,
+  valor,
+  fuerte = false,
+  credito = false,
+}: {
+  etiqueta: string;
+  valor: number;
+  fuerte?: boolean;
+  credito?: boolean;
+}) {
   return (
     <div className={`flex justify-between ${fuerte ? "pt-1.5 text-[17px] font-bold text-texto" : "text-texto-suave"}`}>
       <dt>{etiqueta}</dt>
-      <dd className={fuerte ? "total-final" : undefined}>{formatoSoles(valor)}</dd>
+      <dd className={`${fuerte ? "total-final" : ""} ${credito ? "text-numeradora" : ""}`}>
+        {credito ? formatoCredito(valor) : formatoSoles(valor)}
+      </dd>
     </div>
+  );
+}
+
+/** En una nota: el comprobante que modifica, como el talón que remite a otra hoja del talonario. */
+function Modifica({ nota }: { nota: NonNullable<ComprobanteDetalle["nota"]> }) {
+  const motivo = MOTIVOS_NOTA[nota.motivo];
+  return (
+    <section className="tarjeta grid gap-4 border-l-4 border-l-sello p-5 sm:grid-cols-[auto_minmax(0,1fr)]">
+      <div>
+        <p className="etiqueta">Modifica a</p>
+        <Link
+          href={`/comprobantes/${nota.referenciaId}`}
+          className="numero text-2xl font-bold text-numeradora underline decoration-numeradora/30 underline-offset-4 hover:decoration-numeradora"
+        >
+          {nota.referenciaNumero}
+        </Link>
+        <p className="text-sm text-texto-suave">
+          {TIPOS_COMPROBANTE[nota.referenciaTipo].corto} del {formatoFecha(nota.referenciaFecha)}
+        </p>
+      </div>
+      <div className="sm:border-l sm:border-renglon-suave sm:pl-5">
+        <p className="etiqueta">Motivo</p>
+        <p className="font-semibold text-texto">
+          <span className="numero mr-2 rounded-[3px] border border-sello/40 px-1.5 py-0.5 text-sm text-sello">{motivo.codigo}</span>
+          {nota.motivoDescripcion}
+        </p>
+        <p className="mt-2 text-[15px] text-texto-suave">{nota.sustento}</p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Notas emitidas sobre una factura o boleta, asentadas como en un libro: el total del comprobante,
+ * cada crédito en rojo entre paréntesis y el saldo con doble raya. Las rechazadas no restan.
+ */
+function NotasDeCredito({ c }: { c: ComprobanteDetalle }) {
+  const vigentes = c.notas.filter((n) => n.estado !== "Rechazado");
+  const saldo = redondear(c.total - vigentes.reduce((s, n) => s + n.total, 0));
+  const quedaPorDevolver = c.lineas.some((l) => l.cantidad > l.acreditado);
+
+  return (
+    <section className="tarjeta space-y-4 p-5">
+      <h2 className="font-bold text-texto">Notas de crédito</h2>
+      {c.notas.length === 0 ? (
+        <p className="text-sm text-texto-suave">
+          Si el cliente devuelve productos o la venta se anula, emite una nota de crédito. La factura o boleta no se edita.
+        </p>
+      ) : (
+        <dl className="monto space-y-2 text-[15px]">
+          <div className="flex justify-between text-texto-suave">
+            <dt>{TIPOS_COMPROBANTE[c.tipo].corto}</dt>
+            <dd>{formatoSoles(c.total)}</dd>
+          </div>
+          {c.notas.map((n) => (
+            <div key={n.id} className="flex items-start justify-between gap-3">
+              <dt>
+                <Link href={`/comprobantes/${n.id}`} className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta">
+                  {n.numero}
+                </Link>
+                <span className="block text-[13px] text-texto-suave">
+                  {MOTIVOS_NOTA[n.motivo].nombre}
+                  {n.estado !== "Aceptado" && `, ${ESTADOS[n.estado].etiqueta.toLowerCase()}`}
+                </span>
+              </dt>
+              <dd className={n.estado === "Rechazado" ? "text-texto-suave line-through" : "text-numeradora"}>
+                {formatoCredito(n.total)}
+              </dd>
+            </div>
+          ))}
+          <div className="flex justify-between border-t border-renglon pt-2 font-bold text-texto">
+            <dt>Saldo</dt>
+            <dd className="total-final">{formatoSoles(saldo)}</dd>
+          </div>
+        </dl>
+      )}
+      {c.estado === "Aceptado" &&
+        (quedaPorDevolver ? (
+          <Link href={`/comprobantes/${c.id}/nota`} className="boton-secundario w-full">
+            Emitir nota de crédito
+          </Link>
+        ) : (
+          <p className="text-sm text-texto-suave">Todo lo vendido ya fue acreditado.</p>
+        ))}
+    </section>
   );
 }

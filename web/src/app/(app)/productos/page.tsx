@@ -14,7 +14,7 @@ export default function Productos() {
         titulo="Productos"
         descripcion="Cambiar un precio no altera los comprobantes ya emitidos: cada uno guarda su propia copia."
       />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Suspense fallback={<Cargando />}>
           <Tabla />
         </Suspense>

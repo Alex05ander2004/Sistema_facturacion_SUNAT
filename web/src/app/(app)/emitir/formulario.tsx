@@ -90,7 +90,7 @@ export function FormularioEmision({
   };
 
   return (
-    <form onSubmit={emitir} className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+    <form onSubmit={emitir} className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="space-y-6">
         <fieldset className="tarjeta p-5">
           <legend className="sr-only">Tipo de comprobante</legend>

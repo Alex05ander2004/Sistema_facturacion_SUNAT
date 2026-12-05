@@ -14,6 +14,7 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 - **Documento firmado.** El XML se firma con XMLDSig dentro de `ext:ExtensionContent`; si alguien cambia un monto después, la firma deja de ser válida.
 - **Envío confiable a SUNAT.** El XML se comprime en ZIP y se envía por `sendBill`. Si SUNAT no responde, el comprobante queda pendiente y se reintenta solo, con esperas crecientes; nunca se envía dos veces a la vez.
 - **Representación impresa.** PDF A4 con los datos del emisor y del cliente, el detalle, los totales, el importe en letras, el código QR con los campos que pide SUNAT y el valor resumen (hash de la firma). Indica si SUNAT ya lo aceptó.
+- **Notas de crédito.** Una venta aceptada no se edita: se corrige con una nota de crédito que la anula o devuelve parte de ella, sin acreditar nunca más de lo vendido (ver abajo).
 - **Comprobante inmutable.** Se guarda una copia de los datos del cliente y del producto al momento de emitir: editar un precio después no cambia comprobantes pasados.
 
 ## Arquitectura
@@ -142,17 +143,35 @@ dotnet test tests/Facturacion.UnitTests
 dotnet test tests/Facturacion.IntegrationTests
 ```
 
+### Notas de crédito
+
+Se emiten desde el detalle de una factura o boleta **aceptada** por SUNAT. La nota es un comprobante más: se firma, se envía con `sendBill`, tiene su PDF y su CDR.
+
+| Código (catálogo 09) | Motivo | Qué acredita |
+|---|---|---|
+| 01 | Anulación de la operación | Todo el comprobante |
+| 02 | Anulación por error en el RUC | Todo el comprobante (solo facturas) |
+| 06 | Devolución total | Todo el comprobante |
+| 07 | Devolución por ítem | Las cantidades que se indiquen de cada línea |
+
+- **Serie.** La nota lleva la letra del comprobante que modifica: FC01 para facturas y BC01 para boletas. La migración crea ambas series.
+- **Saldo por línea.** Nunca se devuelve más de lo vendido. Las notas rechazadas por SUNAT no cuentan. Un motivo total solo cabe si el comprobante aún no tiene notas.
+- **Al céntimo.** La nota que devuelve lo último que queda de una línea se lleva exactamente el resto del valor y del IGV. Si cada nota se redondeara por separado, devolver 0.5 y luego 1 de una línea de 1.5 acreditaría un céntimo más de lo facturado.
+- **Concurrencia.** Al emitir se bloquea el comprobante original. Dos notas simultáneas, aunque vayan en series distintas, no pueden devolver dos veces lo mismo; hay una prueba de integración que falla si se quita el bloqueo.
+- El XML es un `CreditNote` UBL 2.1 con `DiscrepancyResponse` (motivo y sustento) y `BillingReference` (comprobante modificado). El servicio beta de SUNAT aceptó notas sobre factura y sobre boleta, totales y parciales, con código 0.
+
 ## Endpoints
 
 | Método | Ruta | Qué hace |
 |---|---|---|
 | `POST` | `/api/comprobantes` | Emite una factura o boleta |
 | `GET` | `/api/comprobantes` | Lista los comprobantes, del más reciente al más antiguo (`?estado=Pendiente`) |
-| `GET` | `/api/comprobantes/{id}` | Detalle con líneas, montos, hash de la firma y respuesta de SUNAT |
+| `GET` | `/api/comprobantes/{id}` | Detalle con líneas, montos, hash de la firma, respuesta de SUNAT y notas de crédito |
 | `GET` | `/api/comprobantes/{id}/xml` | XML firmado, con el nombre que exige SUNAT (`RUC-01-F001-1.xml`) |
 | `GET` | `/api/comprobantes/{id}/pdf` | Representación impresa con código QR (se abre en el navegador) |
+| `POST` | `/api/comprobantes/{id}/notas-credito` | Emite una nota de crédito sobre una factura o boleta aceptada |
 | `POST` | `/api/comprobantes/{id}/enviar` | Envía a SUNAT ahora, sin esperar al envío automático |
-| `POST` | `/api/comprobantes/{id}/consultar-cdr` | Pregunta a SUNAT por el CDR de una factura en Error (`getStatusCdr`) |
+| `POST` | `/api/comprobantes/{id}/consultar-cdr` | Pregunta a SUNAT por el CDR de una factura (o su nota) en Error (`getStatusCdr`) |
 | `GET` | `/api/comprobantes/{id}/cdr` | Constancia de recepción de SUNAT (`R-RUC-01-F001-1.zip`) |
 | `GET`, `POST` | `/api/clientes`, `/api/productos` | Catálogos |
 | `GET` | `/api/series`, `/api/emisor` | Configuración del emisor |
@@ -173,6 +192,15 @@ POST /api/comprobantes
 }
 ```
 
+```json
+POST /api/comprobantes/5/notas-credito
+{
+  "motivo": "DevolucionPorItem",
+  "sustento": "El cliente devolvió un café",
+  "items": [{ "orden": 1, "cantidad": 1 }]
+}
+```
+
 ## Hoja de ruta
 
 - [x] **Etapa 1: emisión.** Dominio, cálculo de IGV, correlativos concurrentes, XML UBL 2.1, firma digital, API, pruebas, Docker y CI.
@@ -182,9 +210,10 @@ POST /api/comprobantes
 - [x] **Etapa 5: inicio de sesión.** Usuarios con roles, contraseñas con hash, bloqueo por intentos, tokens que se invalidan al cambiar la contraseña o desactivar la cuenta, y nueva identidad visual de la web.
 - [x] **Etapa 6: pruebas de integración.** API real sobre PostgreSQL en Docker con Testcontainers: sesiones y permisos, emisión concurrente, reglas de negocio y envío a SUNAT con un cliente falso.
 - [x] **Etapa 7: consulta de CDR.** `getStatusCdr` para resolver facturas en Error, con verificación de que el CDR sea del mismo número.
-- [ ] **Ideas para seguir:** notas de crédito y débito, comunicación de baja, resumen diario de boletas, otras monedas y operaciones exoneradas o inafectas.
+- [x] **Etapa 8: notas de crédito.** Anulación y devolución total o por ítem, con saldo por línea, series FC01 y BC01, XML `CreditNote`, PDF y pantalla para emitirlas desde el comprobante. Probado contra el servicio beta.
+- [ ] **Ideas para seguir:** notas de débito, descuentos por nota de crédito, comunicación de baja, resumen diario de boletas, otras monedas y operaciones exoneradas o inafectas.
 
-Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de crédito y débito, la comunicación de baja y otras monedas.
+Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de débito, las notas de crédito por descuento o ajuste (motivos 03, 04, 05, 08, 09, 10 y 13), la comunicación de baja y otras monedas.
 
 ## Notas sobre SUNAT
 

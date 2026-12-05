@@ -45,6 +45,13 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
         return resultado;
     }
 
+    public async Task BloquearComprobanteAsync(int id, CancellationToken ct = default)
+    {
+        if (Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El bloqueo de un comprobante solo dura dentro de una transacción.");
+        await Database.ExecuteSqlAsync($"SELECT 1 FROM comprobantes WHERE \"Id\" = {id} FOR UPDATE", ct);
+    }
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Usuario>(e =>
@@ -110,6 +117,12 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Property(x => x.DescripcionRespuestaSunat).HasMaxLength(1000);
             // Para que el envío automático encuentre rápido lo pendiente.
             e.HasIndex(x => new { x.Estado, x.ProximoIntento });
+
+            // Nota de crédito: el comprobante que modifica. Restrict: un comprobante con notas no se borra.
+            e.HasOne<Comprobante>().WithMany().HasForeignKey(x => x.ReferenciaId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.ReferenciaNumero).HasMaxLength(13);
+            e.Property(x => x.MotivoNota).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.SustentoNota).HasMaxLength(Comprobante.LargoMaximoSustento);
 
             e.OwnsMany(x => x.Lineas, l =>
             {

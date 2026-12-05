@@ -27,6 +27,12 @@ public sealed class ApiDePrueba : WebApplicationFactory<Program>, IAsyncLifetime
 
     public SunatFalsa Sunat { get; } = new();
 
+    /// <summary>
+    /// Demora al firmar. Alarga a propósito el tiempo entre leer y guardar un comprobante, para que
+    /// las pruebas de concurrencia choquen siempre y no solo cuando el azar lo quiera.
+    /// </summary>
+    public TimeSpan DemoraFirma { get; set; } = TimeSpan.Zero;
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() },
@@ -61,7 +67,13 @@ public sealed class ApiDePrueba : WebApplicationFactory<Program>, IAsyncLifetime
         // Las pruebas envían a mano; el proceso en segundo plano las volvería impredecibles.
         builder.UseSetting("Sunat:EnvioAutomatico", "false");
 
-        builder.ConfigureTestServices(s => s.AddSingleton<IClienteSunat>(Sunat));
+        builder.ConfigureTestServices(s =>
+        {
+            s.AddSingleton<IClienteSunat>(Sunat);
+            s.AddSingleton<Facturacion.Infrastructure.Firma.FirmadorXml>();
+            s.AddSingleton<IFirmadorXml>(sp => new FirmadorLento(
+                sp.GetRequiredService<Facturacion.Infrastructure.Firma.FirmadorXml>(), () => DemoraFirma));
+        });
     }
 
     /// <summary>Cliente HTTP con la sesión ya iniciada.</summary>
@@ -134,6 +146,16 @@ public sealed class SunatFalsa : IClienteSunat
         Archivos.Clear();
         Demora = TimeSpan.Zero;
         Responder = _ => ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1, 2, 3]);
+    }
+}
+
+/// <summary>Firma con el firmador real, después de esperar la demora pedida.</summary>
+internal sealed class FirmadorLento(IFirmadorXml real, Func<TimeSpan> demora) : IFirmadorXml
+{
+    public XmlFirmado Firmar(string xml)
+    {
+        if (demora() is { } d && d > TimeSpan.Zero) Thread.Sleep(d);
+        return real.Firmar(xml);
     }
 }
 

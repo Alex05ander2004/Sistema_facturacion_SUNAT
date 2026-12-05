@@ -28,7 +28,9 @@ public static class DatosDemo
 
         db.Series.AddRange(
             Serie.Crear(TipoComprobante.Factura, "F001"),
-            Serie.Crear(TipoComprobante.Boleta, "B001"));
+            Serie.Crear(TipoComprobante.Boleta, "B001"),
+            Serie.Crear(TipoComprobante.NotaCredito, "FC01"),
+            Serie.Crear(TipoComprobante.NotaCredito, "BC01"));
 
         db.Productos.AddRange(
             Producto.Crear("CAF-001", "Café americano", Catalogos.UnidadBienes, 6.7797m),

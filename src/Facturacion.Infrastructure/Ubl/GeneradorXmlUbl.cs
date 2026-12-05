@@ -6,12 +6,13 @@ using Facturacion.Domain;
 namespace Facturacion.Infrastructure.Ubl;
 
 /// <summary>
-/// Arma el XML UBL 2.1 de factura o boleta según la guía de SUNAT.
+/// Arma el XML UBL 2.1 de factura, boleta o nota de crédito según la guía de SUNAT.
 /// Por ahora cubre ventas internas gravadas con IGV (catálogo 51: 0101, catálogo 07: 10).
 /// </summary>
 public sealed class GeneradorXmlUbl : IGeneradorXml
 {
     public static readonly XNamespace Inv = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+    public static readonly XNamespace Nc = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
     public static readonly XNamespace Cac = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2";
     public static readonly XNamespace Cbc = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
     public static readonly XNamespace Ext = "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2";
@@ -20,8 +21,9 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
     public string Generar(Comprobante c, Emisor emisor)
     {
         var moneda = c.Moneda;
+        var esNota = c.Tipo == TipoComprobante.NotaCredito;
 
-        var factura = new XElement(Inv + "Invoice",
+        var raiz = new XElement(esNota ? Nc + "CreditNote" : Inv + "Invoice",
             new XAttribute(XNamespace.Xmlns + "cac", Cac),
             new XAttribute(XNamespace.Xmlns + "cbc", Cbc),
             new XAttribute(XNamespace.Xmlns + "ds", Ds),
@@ -36,11 +38,15 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             new XElement(Cbc + "CustomizationID", "2.0"),
             new XElement(Cbc + "ID", c.Numero),
             new XElement(Cbc + "IssueDate", c.FechaEmision.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-            new XElement(Cbc + "InvoiceTypeCode",
-                new XAttribute("listID", Catalogos.TipoOperacionVentaInterna), c.Tipo.Codigo()),
+            esNota
+                ? null
+                : new XElement(Cbc + "InvoiceTypeCode",
+                    new XAttribute("listID", Catalogos.TipoOperacionVentaInterna), c.Tipo.Codigo()),
             new XElement(Cbc + "Note",
                 new XAttribute("languageLocaleID", "1000"), new XCData(MontoEnLetras.Convertir(c.Total))),
             new XElement(Cbc + "DocumentCurrencyCode", moneda),
+
+            esNota ? ReferenciaNota(c) : null,
 
             Firma(emisor),
             Emisor(emisor),
@@ -53,10 +59,26 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
                 Monto("TaxInclusiveAmount", c.Total, moneda),
                 Monto("PayableAmount", c.Total, moneda)),
 
-            c.Lineas.Select(l => Linea(l, moneda)));
+            c.Lineas.Select(l => Linea(l, moneda, esNota)));
 
-        return new XDocument(new XDeclaration("1.0", "utf-8", "no"), factura).Declaration + Environment.NewLine
-            + factura.ToString(SaveOptions.DisableFormatting);
+        return new XDocument(new XDeclaration("1.0", "utf-8", "no"), raiz).Declaration + Environment.NewLine
+            + raiz.ToString(SaveOptions.DisableFormatting);
+    }
+
+    /// <summary>Motivo (catálogo 09) y comprobante que la nota modifica.</summary>
+    private static IEnumerable<XElement> ReferenciaNota(Comprobante c)
+    {
+        if (c.ReferenciaNumero is null || c.ReferenciaTipo is null || c.MotivoNota is null)
+            throw new InvalidOperationException($"La nota {c.Numero} no indica qué comprobante modifica.");
+
+        yield return new XElement(Cac + "DiscrepancyResponse",
+            new XElement(Cbc + "ReferenceID", c.ReferenciaNumero),
+            new XElement(Cbc + "ResponseCode", c.MotivoNota.Value.Codigo()),
+            new XElement(Cbc + "Description", new XCData(c.SustentoNota ?? c.MotivoNota.Value.Descripcion())));
+        yield return new XElement(Cac + "BillingReference",
+            new XElement(Cac + "InvoiceDocumentReference",
+                new XElement(Cbc + "ID", c.ReferenciaNumero),
+                new XElement(Cbc + "DocumentTypeCode", c.ReferenciaTipo.Value.Codigo())));
     }
 
     private static XElement Firma(Emisor emisor) =>
@@ -123,10 +145,11 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
                         new XElement(Cbc + "Name", "IGV"),
                         new XElement(Cbc + "TaxTypeCode", "VAT")))));
 
-    private static XElement Linea(ComprobanteLinea l, string moneda) =>
-        new(Cac + "InvoiceLine",
+    private static XElement Linea(ComprobanteLinea l, string moneda, bool esNota) =>
+        new(Cac + (esNota ? "CreditNoteLine" : "InvoiceLine"),
             new XElement(Cbc + "ID", l.Orden),
-            new XElement(Cbc + "InvoicedQuantity", new XAttribute("unitCode", l.UnidadMedida), Numero(l.Cantidad)),
+            new XElement(Cbc + (esNota ? "CreditedQuantity" : "InvoicedQuantity"),
+                new XAttribute("unitCode", l.UnidadMedida), Numero(l.Cantidad)),
             Monto("LineExtensionAmount", l.ValorVenta, moneda),
             new XElement(Cac + "PricingReference",
                 new XElement(Cac + "AlternativeConditionPrice",

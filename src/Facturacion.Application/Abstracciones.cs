@@ -26,6 +26,9 @@ public interface IFacturacionDbContext
     /// Así un envío manual y el envío automático nunca mandan el mismo comprobante a la vez.
     /// </summary>
     Task<T> ConComprobanteBloqueadoAsync<T>(int id, Func<Comprobante, Task<T>> operacion, CancellationToken ct = default);
+
+    /// <summary>Bloquea la fila del comprobante hasta el fin de la transacción en curso.</summary>
+    Task BloquearComprobanteAsync(int id, CancellationToken ct = default);
 }
 
 /// <summary>Genera el XML UBL 2.1 del comprobante, todavía sin firmar.</summary>

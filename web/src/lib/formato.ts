@@ -43,6 +43,46 @@ export const TIPOS_DOCUMENTO = {
   SinDocumento: "Sin documento",
 } as const;
 
+export const TIPOS_COMPROBANTE = {
+  Factura: { corto: "Factura", largo: "Factura electrónica" },
+  Boleta: { corto: "Boleta", largo: "Boleta de venta electrónica" },
+  NotaCredito: { corto: "Nota de crédito", largo: "Nota de crédito electrónica" },
+} as const;
+
+/** Motivos del catálogo 09 que emite el sistema, con su código SUNAT. */
+export const MOTIVOS_NOTA = {
+  AnulacionOperacion: {
+    codigo: "01",
+    nombre: "Anulación de la operación",
+    ayuda: "La venta no se realizó o se deshizo por completo.",
+    total: true,
+  },
+  AnulacionErrorRuc: {
+    codigo: "02",
+    nombre: "Anulación por error en el RUC",
+    ayuda: "Se facturó a un RUC equivocado. Luego emite la factura correcta.",
+    total: true,
+  },
+  DevolucionTotal: {
+    codigo: "06",
+    nombre: "Devolución total",
+    ayuda: "El cliente devolvió todo lo comprado.",
+    total: true,
+  },
+  DevolucionPorItem: {
+    codigo: "07",
+    nombre: "Devolución por ítem",
+    ayuda: "El cliente devolvió parte: eliges qué y cuánto.",
+    total: false,
+  },
+} as const;
+
+/**
+ * Un crédito se anota en rojo y entre paréntesis, como en los libros contables:
+ * resta del comprobante que modifica.
+ */
+export const formatoCredito = (monto: number) => `(${formatoSoles(monto)})`;
+
 export const UNIDADES: Record<string, string> = { NIU: "Unidad", ZZ: "Servicio" };
 
 export const TASA_IGV = 0.18;

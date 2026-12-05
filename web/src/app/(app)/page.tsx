@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Cargando, EstadoSunat, Encabezado } from "@/components/ui";
 import { api, type EstadoSunat as Estado } from "@/lib/api";
-import { ESTADOS, formatoFecha, formatoSoles } from "@/lib/formato";
+import { ESTADOS, formatoCredito, formatoFecha, formatoSoles, TIPOS_COMPROBANTE } from "@/lib/formato";
 
 const TAMANO = 20;
 const FILTROS: (Estado | undefined)[] = [undefined, "Pendiente", "Aceptado", "Rechazado", "Error"];
@@ -10,7 +10,7 @@ const FILTROS: (Estado | undefined)[] = [undefined, "Pendiente", "Aceptado", "Re
 export default function Comprobantes({ searchParams }: PageProps<"/">) {
   return (
     <>
-      <Encabezado titulo="Comprobantes" descripcion="Facturas y boletas emitidas, de la más reciente a la más antigua.">
+      <Encabezado titulo="Comprobantes" descripcion="Facturas, boletas y notas de crédito emitidas, de la más reciente a la más antigua.">
         <Link href="/emitir" className="boton">
           Emitir comprobante
         </Link>
@@ -90,12 +90,26 @@ async function Lista({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                       {c.numero}
                     </Link>
                   </td>
-                  <td className="text-texto-suave">{c.tipo}</td>
+                  <td className="whitespace-nowrap text-texto-suave">
+                    {TIPOS_COMPROBANTE[c.tipo].corto}
+                    {c.referencia && (
+                      <span className="block text-[13px]">
+                        de <span className="numero">{c.referencia}</span>
+                      </span>
+                    )}
+                  </td>
                   <td className="monto text-texto-suave">{formatoFecha(c.fechaEmision)}</td>
                   <td className="max-w-64 truncate" title={c.cliente}>
                     {c.cliente}
                   </td>
-                  <td className="monto text-right font-semibold whitespace-nowrap">{formatoSoles(c.total)}</td>
+                  {c.tipo === "NotaCredito" ? (
+                    <td className="monto text-right font-semibold whitespace-nowrap text-numeradora">
+                      <span className="sr-only">Crédito de </span>
+                      {formatoCredito(c.total)}
+                    </td>
+                  ) : (
+                    <td className="monto text-right font-semibold whitespace-nowrap">{formatoSoles(c.total)}</td>
+                  )}
                   <td>
                     <EstadoSunat estado={c.estado} />
                   </td>

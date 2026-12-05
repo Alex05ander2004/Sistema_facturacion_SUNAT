@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { api, ErrorApi, type TipoDocumento } from "@/lib/api";
+import { api, ErrorApi, type MotivoNota, type TipoDocumento } from "@/lib/api";
 import { borrarSesion, guardarSesion } from "@/lib/sesion";
 import { destinoSeguro, type Rol } from "@/lib/token";
 
@@ -123,6 +123,31 @@ export async function emitirComprobante(solicitud: SolicitudEmision): Promise<Re
     // Si SUNAT no responde, el comprobante ya está emitido y el envío automático lo reintentará.
     await api.enviar(id).catch(() => undefined);
   }
+  redirect(`/comprobantes/${id}`);
+}
+
+export interface SolicitudNota {
+  comprobanteId: number;
+  motivo: MotivoNota;
+  sustento: string;
+  items: { orden: number; cantidad: number }[];
+  enviarAhora: boolean;
+}
+
+export async function emitirNotaCredito(solicitud: SolicitudNota): Promise<Resultado> {
+  let id: number;
+  try {
+    const n = await api.emitirNota(solicitud.comprobanteId, {
+      motivo: solicitud.motivo,
+      sustento: solicitud.sustento,
+      items: solicitud.motivo === "DevolucionPorItem" ? solicitud.items : undefined,
+    });
+    id = n.id;
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+
+  if (solicitud.enviarAhora) await api.enviar(id).catch(() => undefined);
   redirect(`/comprobantes/${id}`);
 }
 

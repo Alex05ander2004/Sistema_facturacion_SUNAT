@@ -10,7 +10,7 @@ using QuestPDF.Infrastructure;
 namespace Facturacion.Infrastructure.Pdf;
 
 /// <summary>
-/// Representación impresa de la factura o boleta en A4: datos del emisor, recuadro con RUC
+/// Representación impresa de la factura, boleta o nota de crédito en A4: datos del emisor, recuadro con RUC
 /// y número, cliente, detalle, totales, importe en letras, código QR y valor resumen (hash).
 /// Todo sale del comprobante guardado, no de los catálogos actuales: el PDF de un
 /// comprobante viejo es igual aunque luego cambien precios o clientes.
@@ -46,6 +46,8 @@ public sealed class GeneradorPdf : IGeneradorPdf
             {
                 col.Spacing(12);
                 col.Item().Element(x => DatosCliente(x, c));
+                if (c.Tipo == TipoComprobante.NotaCredito)
+                    col.Item().Element(x => DocumentoModificado(x, c));
                 col.Item().Element(x => Detalle(x, c));
                 col.Item().Element(x => Totales(x, c));
                 col.Item().Element(x => PieConQr(x, c, emisor));
@@ -86,7 +88,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
             row.RelativeItem(3).Column(col =>
             {
                 col.Spacing(2);
-                Campo(col, c.Tipo == TipoComprobante.Factura ? "Razón social" : "Cliente", c.ClienteRazonSocial);
+                Campo(col, c.ClienteTipoDocumento == TipoDocumentoIdentidad.Ruc ? "Razón social" : "Cliente", c.ClienteRazonSocial);
                 if (c.ClienteTipoDocumento != TipoDocumentoIdentidad.SinDocumento)
                     Campo(col, c.ClienteTipoDocumento == TipoDocumentoIdentidad.Ruc ? "RUC" : "DNI", c.ClienteNumeroDocumento);
                 if (c.ClienteDireccion is not null)
@@ -100,6 +102,20 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 if (c.Tipo == TipoComprobante.Factura)
                     Campo(col, "Forma de pago", "Contado");
             });
+        });
+
+    /// <summary>En una nota de crédito: el comprobante que modifica, el motivo (catálogo 09) y su sustento.</summary>
+    private static void DocumentoModificado(IContainer x, Comprobante c) =>
+        x.Border(1).BorderColor(ColorBorde).Background(ColorFondo).Padding(8).Column(col =>
+        {
+            col.Spacing(2);
+            var tipo = c.ReferenciaTipo is { } t ? NombreTipo(t) : "Comprobante";
+            var fecha = c.ReferenciaFecha?.ToString("dd/MM/yyyy", Inv) ?? "—";
+            Campo(col, "Documento que modifica", $"{tipo} {c.ReferenciaNumero} del {fecha}");
+            if (c.MotivoNota is { } motivo)
+                Campo(col, "Motivo", $"{motivo.Codigo()} - {motivo.Descripcion()}");
+            if (!string.IsNullOrWhiteSpace(c.SustentoNota))
+                Campo(col, "Sustento", c.SustentoNota);
         });
 
     private static void Campo(ColumnDescriptor col, string etiqueta, string valor) =>
@@ -214,6 +230,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
     {
         TipoComprobante.Factura => "Factura electrónica",
         TipoComprobante.Boleta => "Boleta de venta electrónica",
+        TipoComprobante.NotaCredito => "Nota de crédito electrónica",
         _ => tipo.ToString(),
     };
 

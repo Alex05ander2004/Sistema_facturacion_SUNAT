@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddSingleton<IFirmadorXml, FirmadorXml>();
         services.AddSingleton<IGeneradorPdf, GeneradorPdf>();
         services.AddScoped<EmitirComprobante>();
+        services.AddScoped<EmitirNotaCredito>();
         services.AddSingleton<IHasherClaves, HasherClaves>();
         services.AddScoped<Autenticacion>();
 

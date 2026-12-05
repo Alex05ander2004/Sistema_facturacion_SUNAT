@@ -15,9 +15,10 @@ public sealed class ConsultarCdr(IFacturacionDbContext db, IClienteSunat sunat, 
         db.ConComprobanteBloqueadoAsync(id, async comprobante =>
         {
             // SUNAT solo responde esta consulta para facturas y notas de crédito o débito (tipos 01, 07 y 08).
-            if (comprobante.Tipo != TipoComprobante.Factura)
+            // Una nota de una factura va en serie F (FC01); la de una boleta, en serie B, y esa no se consulta.
+            if (comprobante.Serie[0] != 'F')
                 throw new DomainException(
-                    "SUNAT solo permite consultar el CDR de facturas. Una boleta se verifica en la consulta de validez de comprobantes de SUNAT.");
+                    "SUNAT solo permite consultar el CDR de facturas y sus notas. Una boleta se verifica en la consulta de validez de comprobantes de SUNAT.");
             if (comprobante.Estado is not (EstadoSunat.Pendiente or EstadoSunat.Error))
                 throw new DomainException(
                     $"El comprobante {comprobante.Numero} ya tiene respuesta definitiva de SUNAT (estado {comprobante.Estado}).");
