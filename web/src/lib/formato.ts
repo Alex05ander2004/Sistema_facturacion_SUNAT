@@ -17,22 +17,22 @@ export const formatoFechaHora = (iso: string) =>
 export const ESTADOS: Record<Estado, { etiqueta: string; clase: string; ayuda: string }> = {
   Pendiente: {
     etiqueta: "Pendiente",
-    clase: "bg-amber-50 text-amber-800 ring-amber-600/20",
+    clase: "border-pendiente/45 bg-pendiente/6 text-pendiente",
     ayuda: "Firmado, esperando envío o reintento.",
   },
   Aceptado: {
     etiqueta: "Aceptado",
-    clase: "bg-emerald-50 text-emerald-800 ring-emerald-600/20",
+    clase: "border-aceptado/45 bg-aceptado/6 text-aceptado",
     ayuda: "SUNAT lo aceptó.",
   },
   Rechazado: {
     etiqueta: "Rechazado",
-    clase: "bg-red-50 text-red-800 ring-red-600/20",
+    clase: "border-rechazado/45 bg-rechazado/6 text-rechazado",
     ayuda: "SUNAT lo rechazó. El número queda usado.",
   },
   Error: {
     etiqueta: "Error",
-    clase: "bg-slate-100 text-slate-700 ring-slate-500/20",
+    clase: "border-error/45 bg-error/8 text-error",
     ayuda: "SUNAT no lo recibió. Requiere revisión.",
   },
 };

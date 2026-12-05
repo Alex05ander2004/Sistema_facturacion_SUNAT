@@ -21,8 +21,8 @@ async function cargar(id: string) {
 export default function DetalleComprobante({ params }: PageProps<"/comprobantes/[id]">) {
   return (
     <>
-      <Link href="/" className="text-sm text-slate-500 hover:text-slate-700">
-        ← Comprobantes
+      <Link href="/" className="enlace text-sm">
+        Volver a comprobantes
       </Link>
       <Suspense fallback={<div className="mt-4"><Cargando filas={8} /></div>}>
         <Detalle params={params} />
@@ -37,13 +37,18 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
 
   return (
     <>
-
-      <header className="mt-2 mb-6 flex flex-wrap items-center gap-3">
-        <h1 className="monto text-2xl font-semibold tracking-tight text-slate-900">
-          {c.tipo} {c.numero}
+      {/* El número va en rojo de numeradora, como en un talonario impreso. */}
+      <header className="mt-3 mb-7 flex flex-wrap items-end gap-x-5 gap-y-2">
+        <h1 className="leading-none">
+          <span className="block text-lg font-semibold text-texto-suave">
+            {c.tipo === "Factura" ? "Factura electrónica" : "Boleta de venta electrónica"}
+          </span>
+          <span className="numero text-[40px] font-bold text-numeradora">{c.numero}</span>
         </h1>
-        <EstadoSunat estado={c.estado} />
-        <span className="text-sm text-slate-500">Emitida el {formatoFecha(c.fechaEmision)}</span>
+        <div className="flex items-center gap-3 pb-1.5">
+          <EstadoSunat estado={c.estado} />
+          <span className="text-texto-suave">Emitida el {formatoFecha(c.fechaEmision)}</span>
+        </div>
       </header>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -60,70 +65,70 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
             />
           </section>
 
-          <section className="tarjeta overflow-hidden">
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-medium text-slate-500">
+          <section className="tarjeta overflow-x-auto">
+            <table className="libro">
+              <thead>
                 <tr>
-                  <th className="px-4 py-2.5">Descripción</th>
-                  <th className="px-4 py-2.5 text-right">Cantidad</th>
-                  <th className="px-4 py-2.5 text-right">P. unit. (con IGV)</th>
-                  <th className="px-4 py-2.5 text-right">Valor venta</th>
-                  <th className="px-4 py-2.5 text-right">IGV</th>
+                  <th>Descripción</th>
+                  <th className="text-right">Cantidad</th>
+                  <th className="text-right">P. unit. (con IGV)</th>
+                  <th className="text-right">Valor venta</th>
+                  <th className="text-right">IGV</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {c.lineas.map((l) => (
                   <tr key={l.orden}>
-                    <td className="px-4 py-2.5">
+                    <td className="min-w-44">
                       {l.descripcion}
-                      <span className="ml-2 text-xs text-slate-400">{l.codigo}</span>
+                      <span className="block text-[13px] text-texto-suave">{l.codigo}</span>
                     </td>
-                    <td className="monto px-4 py-2.5 text-right whitespace-nowrap">
-                      {l.cantidad} <span className="text-xs text-slate-400">{UNIDADES[l.unidadMedida] ?? l.unidadMedida}</span>
+                    <td className="monto text-right whitespace-nowrap">
+                      {l.cantidad} <span className="text-[13px] text-texto-suave">{UNIDADES[l.unidadMedida] ?? l.unidadMedida}</span>
                     </td>
-                    <td className="monto px-4 py-2.5 text-right whitespace-nowrap">{formatoSoles(l.precioUnitario)}</td>
-                    <td className="monto px-4 py-2.5 text-right whitespace-nowrap">{formatoSoles(l.valorVenta)}</td>
-                    <td className="monto px-4 py-2.5 text-right whitespace-nowrap">{formatoSoles(l.igv)}</td>
+                    <td className="monto text-right whitespace-nowrap">{formatoSoles(l.precioUnitario)}</td>
+                    <td className="monto text-right whitespace-nowrap">{formatoSoles(l.valorVenta)}</td>
+                    <td className="monto text-right whitespace-nowrap">{formatoSoles(l.igv)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <dl className="monto ml-auto w-72 space-y-1.5 border-t border-slate-200 px-4 py-3 text-sm">
+            <dl className="monto ml-auto w-72 space-y-1.5 border-t-[3px] border-double border-renglon px-4 py-3">
               <Total etiqueta="Op. gravada" valor={c.totalGravado} />
               <Total etiqueta="IGV (18%)" valor={c.totalIgv} />
               <Total etiqueta="Importe total" valor={c.total} fuerte />
             </dl>
           </section>
 
-          <section className="tarjeta overflow-hidden">
-            <h2 className="border-b border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700">
+          <section className="tarjeta overflow-x-auto">
+            <h2 className="border-b border-renglon px-4 py-2.5 font-bold text-texto">
               Representación impresa
             </h2>
-            <iframe src={archivo("pdf")} title={`PDF de ${c.numero}`} className="h-[720px] w-full bg-slate-100" />
+            <iframe src={archivo("pdf")} title={`PDF de ${c.numero}`} className="h-[720px] w-full bg-papel" />
           </section>
         </div>
 
         <aside className="space-y-6">
           <section className="tarjeta space-y-4 p-5">
-            <h2 className="text-sm font-medium text-slate-700">Respuesta de SUNAT</h2>
-            <p className="text-sm text-slate-600">{ESTADOS[c.estado].ayuda}</p>
+            <h2 className="font-bold text-texto">Respuesta de SUNAT</h2>
+            <p className="text-sm text-texto-suave">{ESTADOS[c.estado].ayuda}</p>
             {c.sunat.descripcion && (
-              <div className="rounded-md bg-slate-50 p-3 text-sm">
-                {c.sunat.codigo && <span className="monto mr-1 font-medium">[{c.sunat.codigo}]</span>}
+              <div className="rounded-[3px] border border-renglon-suave bg-papel/60 p-3 text-[15px]">
+                {c.sunat.codigo && <span className="monto mr-1 font-semibold">[{c.sunat.codigo}]</span>}
                 {c.sunat.descripcion}
               </div>
             )}
             {c.sunat.observaciones.length > 0 && (
               <div>
                 <p className="etiqueta">Observaciones</p>
-                <ul className="list-disc space-y-1 pl-5 text-sm text-amber-800">
+                <ul className="list-disc space-y-1 pl-5 text-sm text-pendiente">
                   {c.sunat.observaciones.map((o) => (
                     <li key={o}>{o}</li>
                   ))}
                 </ul>
               </div>
             )}
-            <dl className="space-y-1 text-xs text-slate-500">
+            <dl className="space-y-1 text-sm text-texto-suave">
               <div>Intentos de envío: {c.sunat.intentos}</div>
               {c.sunat.fechaRespuesta && <div>Último intento: {formatoFechaHora(c.sunat.fechaRespuesta)}</div>}
               {c.sunat.proximoIntento && <div>Próximo reintento: {formatoFechaHora(c.sunat.proximoIntento)}</div>}
@@ -132,7 +137,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
           </section>
 
           <section className="tarjeta space-y-3 p-5">
-            <h2 className="text-sm font-medium text-slate-700">Archivos</h2>
+            <h2 className="font-bold text-texto">Archivos</h2>
             <div className="flex flex-col gap-2">
               <a className="boton-secundario justify-start" href={archivo("pdf")} target="_blank">
                 PDF (representación impresa)
@@ -147,8 +152,8 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
               )}
             </div>
             {c.hashFirma && (
-              <p className="text-xs break-all text-slate-500">
-                <span className="font-medium text-slate-600">Valor resumen:</span> {c.hashFirma}
+              <p className="text-[13px] break-all text-texto-suave">
+                <span className="font-semibold text-texto-suave">Valor resumen:</span> {c.hashFirma}
               </p>
             )}
           </section>
@@ -162,16 +167,16 @@ function Dato({ etiqueta, valor, className = "" }: { etiqueta: string; valor: st
   return (
     <div className={className}>
       <p className="etiqueta">{etiqueta}</p>
-      <p className="text-sm font-medium text-slate-900">{valor}</p>
+      <p className="font-semibold text-texto">{valor}</p>
     </div>
   );
 }
 
 function Total({ etiqueta, valor, fuerte = false }: { etiqueta: string; valor: number; fuerte?: boolean }) {
   return (
-    <div className={`flex justify-between ${fuerte ? "pt-1.5 text-base font-semibold text-slate-900" : "text-slate-600"}`}>
+    <div className={`flex justify-between ${fuerte ? "pt-1.5 text-[17px] font-bold text-texto" : "text-texto-suave"}`}>
       <dt>{etiqueta}</dt>
-      <dd>{formatoSoles(valor)}</dd>
+      <dd className={fuerte ? "total-final" : undefined}>{formatoSoles(valor)}</dd>
     </div>
   );
 }

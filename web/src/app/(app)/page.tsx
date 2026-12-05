@@ -38,14 +38,16 @@ async function Lista({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
 
   return (
     <>
-      <nav className="mb-4 flex gap-1" aria-label="Filtrar por estado">
+      <nav className="mb-4 flex flex-wrap gap-1.5" aria-label="Filtrar por estado">
         {FILTROS.map((f) => (
           <Link
             key={f ?? "todos"}
             href={enlace({ estado: f })}
             aria-current={f === estado ? "page" : undefined}
-            className={`rounded-full px-3 py-1 text-sm transition ${
-              f === estado ? "bg-marca-700 text-white" : "text-slate-600 hover:bg-slate-200/70"
+            className={`rounded-[3px] border px-3 py-1 text-[15px] transition-colors focus-visible:outline-2 focus-visible:outline-sello ${
+              f === estado
+                ? "border-tinta bg-tinta font-semibold text-hoja"
+                : "border-renglon bg-hoja text-texto-suave hover:border-tinta/50 hover:text-texto"
             }`}
           >
             {f ? ESTADOS[f].etiqueta : "Todos"}
@@ -53,55 +55,55 @@ async function Lista({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
         ))}
       </nav>
 
-      <div className="tarjeta overflow-hidden">
+      <div className="tarjeta overflow-x-auto">
         {comprobantes.length === 0 ? (
           <div className="px-6 py-14 text-center">
-            <p className="font-medium text-slate-700">
+            <p className="font-semibold text-texto">
               {estado ? `No hay comprobantes en estado ${ESTADOS[estado].etiqueta.toLowerCase()}.` : "Aún no hay comprobantes."}
             </p>
             {!estado && (
-              <Link href="/emitir" className="mt-3 inline-block text-sm font-medium text-marca-600 hover:underline">
+              <Link href="/emitir" className="enlace mt-3 inline-block">
                 Emitir el primero
               </Link>
             )}
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-medium text-slate-500">
+          <table className="libro">
+            <thead>
               <tr>
-                <th className="px-4 py-2.5">Número</th>
-                <th className="px-4 py-2.5">Tipo</th>
-                <th className="px-4 py-2.5">Fecha</th>
-                <th className="px-4 py-2.5">Cliente</th>
-                <th className="px-4 py-2.5 text-right">Total</th>
-                <th className="px-4 py-2.5">SUNAT</th>
-                <th className="px-4 py-2.5">
+                <th>Número</th>
+                <th>Tipo</th>
+                <th>Fecha</th>
+                <th>Cliente</th>
+                <th className="text-right">Total</th>
+                <th>SUNAT</th>
+                <th>
                   <span className="sr-only">Archivos</span>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {comprobantes.map((c) => (
-                <tr key={c.id} className="group hover:bg-slate-50">
-                  <td className="px-4 py-2.5">
-                    <Link href={`/comprobantes/${c.id}`} className="monto font-medium whitespace-nowrap text-marca-700 hover:underline">
+                <tr key={c.id}>
+                  <td>
+                    <Link href={`/comprobantes/${c.id}`} className="numero font-bold whitespace-nowrap text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta">
                       {c.numero}
                     </Link>
                   </td>
-                  <td className="px-4 py-2.5 text-slate-600">{c.tipo}</td>
-                  <td className="monto px-4 py-2.5 text-slate-600">{formatoFecha(c.fechaEmision)}</td>
-                  <td className="max-w-64 truncate px-4 py-2.5" title={c.cliente}>
+                  <td className="text-texto-suave">{c.tipo}</td>
+                  <td className="monto text-texto-suave">{formatoFecha(c.fechaEmision)}</td>
+                  <td className="max-w-64 truncate" title={c.cliente}>
                     {c.cliente}
                   </td>
-                  <td className="monto px-4 py-2.5 text-right font-medium whitespace-nowrap">{formatoSoles(c.total)}</td>
-                  <td className="px-4 py-2.5">
+                  <td className="monto text-right font-semibold whitespace-nowrap">{formatoSoles(c.total)}</td>
+                  <td>
                     <EstadoSunat estado={c.estado} />
                   </td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="text-right">
                     <a
                       href={`/comprobantes/${c.id}/archivo/pdf`}
                       target="_blank"
-                      className="text-xs font-medium text-marca-600 hover:underline"
+                      className="enlace text-sm"
                     >
                       PDF
                     </a>
@@ -114,7 +116,7 @@ async function Lista({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
       </div>
 
       {(pagina > 1 || comprobantes.length === TAMANO) && (
-        <div className="mt-4 flex items-center justify-between text-sm text-slate-500">
+        <div className="mt-4 flex items-center justify-between text-sm text-texto-suave">
           <span>Página {pagina}</span>
           <div className="flex gap-2">
             {pagina > 1 && (

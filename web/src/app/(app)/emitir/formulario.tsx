@@ -99,10 +99,10 @@ export function FormularioEmision({
             {series.map((s) => (
               <label
                 key={s.codigo}
-                className={`cursor-pointer rounded-lg border p-4 transition ${
+                className={`cursor-pointer rounded-[4px] border p-4 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-sello ${
                   serie === s.codigo
-                    ? "border-marca-500 bg-marca-50 ring-1 ring-marca-500"
-                    : "border-slate-200 hover:border-slate-300"
+                    ? "border-tinta bg-tinta/5 shadow-[inset_3px_0_0_var(--color-sello)]"
+                    : "border-renglon hover:border-tinta/50"
                 }`}
               >
                 <input
@@ -113,9 +113,10 @@ export function FormularioEmision({
                   onChange={() => cambiarSerie(s.codigo)}
                   className="sr-only"
                 />
-                <span className="block font-medium text-slate-900">{s.tipo === "Factura" ? "Factura" : "Boleta de venta"}</span>
-                <span className="monto mt-0.5 block text-sm text-slate-500">
-                  Serie {s.codigo} · siguiente N.º {s.ultimoCorrelativo + 1}
+                <span className="block font-semibold text-texto">{s.tipo === "Factura" ? "Factura" : "Boleta de venta"}</span>
+                <span className="mt-1 block text-sm text-texto-suave">Le toca el número</span>
+                <span className="numero block text-xl font-bold text-numeradora">
+                  {s.codigo}-{s.ultimoCorrelativo + 1}
                 </span>
               </label>
             ))}
@@ -125,9 +126,9 @@ export function FormularioEmision({
         <section className="tarjeta p-5">
           <div className="mb-1 flex items-baseline justify-between">
             <label htmlFor={`${idBase}-cliente`} className="etiqueta">
-              Cliente {esFactura && <span className="font-normal text-slate-400">(solo con RUC)</span>}
+              Cliente {esFactura && <span className="font-normal text-texto-suave">(solo con RUC)</span>}
             </label>
-            <Link href="/clientes" className="text-xs font-medium text-marca-600 hover:underline">
+            <Link href="/clientes" className="enlace text-sm">
               Registrar cliente
             </Link>
           </div>
@@ -141,41 +142,41 @@ export function FormularioEmision({
             {clientesPermitidos.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.razonSocial}
-                {c.tipoDocumento !== "SinDocumento" && ` — ${TIPOS_DOCUMENTO[c.tipoDocumento]} ${c.numeroDocumento}`}
+                {c.tipoDocumento !== "SinDocumento" && `, ${TIPOS_DOCUMENTO[c.tipoDocumento]} ${c.numeroDocumento}`}
               </option>
             ))}
           </select>
-          {cliente?.direccion && <p className="mt-2 text-xs text-slate-500">{cliente.direccion}</p>}
+          {cliente?.direccion && <p className="mt-2 text-[13px] text-texto-suave">{cliente.direccion}</p>}
         </section>
 
-        <section className="tarjeta overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-            <h2 className="text-sm font-medium text-slate-700">Productos</h2>
-            <Link href="/productos" className="text-xs font-medium text-marca-600 hover:underline">
+        <section className="tarjeta overflow-x-auto">
+          <div className="flex items-center justify-between border-b border-renglon px-5 py-3">
+            <h2 className="font-bold text-texto">Productos</h2>
+            <Link href="/productos" className="enlace text-sm">
               Registrar producto
             </Link>
           </div>
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs font-medium text-slate-500">
+          <table className="libro [&_td]:px-3 [&_th]:px-3">
+            <thead>
               <tr>
-                <th className="px-5 py-2">Producto</th>
-                <th className="w-28 px-2 py-2">Cantidad</th>
-                <th className="w-32 px-2 py-2 text-right">P. unit.</th>
-                <th className="w-32 px-2 py-2 text-right">Importe</th>
-                <th className="w-12 px-2 py-2">
+                <th>Producto</th>
+                <th className="w-24">Cantidad</th>
+                <th className="w-28 text-right">P. unit.</th>
+                <th className="w-28 text-right">Importe</th>
+                <th className="w-10">
                   <span className="sr-only">Quitar</span>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {lineas.map((l, i) => {
                 const fila = calculo.filas[i];
                 return (
                   <tr key={l.clave}>
-                    <td className="px-5 py-2">
+                    <td>
                       <select
                         aria-label={`Producto de la línea ${i + 1}`}
-                        className="campo"
+                        className="campo min-w-52"
                         value={l.productoId}
                         onChange={(e) => actualizar(l.clave, { productoId: e.target.value ? Number(e.target.value) : "" })}
                       >
@@ -187,7 +188,7 @@ export function FormularioEmision({
                         ))}
                       </select>
                     </td>
-                    <td className="px-2 py-2">
+                    <td>
                       <div className="flex items-center gap-1.5">
                         <input
                           aria-label={`Cantidad de la línea ${i + 1}`}
@@ -198,24 +199,24 @@ export function FormularioEmision({
                         />
                       </div>
                       {fila.producto && (
-                        <span className="mt-0.5 block text-right text-xs text-slate-400">
+                        <span className="mt-0.5 block text-right text-[13px] text-texto-suave">
                           {UNIDADES[fila.producto.unidadMedida] ?? fila.producto.unidadMedida}
                         </span>
                       )}
                     </td>
-                    <td className="monto px-2 py-2 text-right whitespace-nowrap text-slate-600">
+                    <td className="monto text-right whitespace-nowrap text-texto-suave">
                       {fila.producto ? formatoSoles(fila.producto.precioUnitario) : "—"}
                     </td>
-                    <td className="monto px-2 py-2 text-right whitespace-nowrap font-medium">
+                    <td className="monto text-right whitespace-nowrap font-semibold">
                       {fila.valorVenta ? formatoSoles(fila.valorVenta + fila.igv) : "—"}
                     </td>
-                    <td className="px-2 py-2 text-center">
+                    <td className="text-center">
                       <button
                         type="button"
                         onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))}
                         disabled={lineas.length === 1}
                         aria-label={`Quitar la línea ${i + 1}`}
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600 disabled:invisible"
+                        className="rounded p-1 text-texto-suave hover:bg-papel hover:text-rechazado disabled:invisible"
                       >
                         ✕
                       </button>
@@ -225,15 +226,15 @@ export function FormularioEmision({
               })}
             </tbody>
           </table>
-          <div className="border-t border-slate-100 px-5 py-3">
+          <div className="border-t border-renglon px-5 py-3">
             <button
               type="button"
-              className="text-sm font-medium text-marca-600 hover:underline"
+              className="enlace text-sm"
               onClick={() =>
                 setLineas((ls) => [...ls, { clave: Math.max(...ls.map((x) => x.clave)) + 1, productoId: "", cantidad: "1" }])
               }
             >
-              + Agregar producto
+              Agregar otra línea
             </button>
           </div>
         </section>
@@ -241,19 +242,19 @@ export function FormularioEmision({
 
       <aside className="xl:sticky xl:top-8 xl:self-start">
         <div className="tarjeta space-y-4 p-5">
-          <h2 className="text-sm font-medium text-slate-700">Resumen</h2>
+          <h2 className="font-bold text-texto">Resumen</h2>
           <dl className="monto space-y-1.5 text-sm">
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between text-texto-suave">
               <dt>Op. gravada</dt>
               <dd>{formatoSoles(calculo.gravado)}</dd>
             </div>
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between text-texto-suave">
               <dt>IGV (18%)</dt>
               <dd>{formatoSoles(calculo.igv)}</dd>
             </div>
-            <div className="flex justify-between border-t border-slate-200 pt-2 text-lg font-semibold text-slate-900">
+            <div className="flex justify-between border-t-[3px] border-double border-renglon pt-2 text-xl font-bold text-texto">
               <dt>Total</dt>
-              <dd>{formatoSoles(calculo.total)}</dd>
+              <dd className="total-final">{formatoSoles(calculo.total)}</dd>
             </div>
           </dl>
 
@@ -263,16 +264,16 @@ export function FormularioEmision({
             </Aviso>
           )}
 
-          <label className="flex items-start gap-2 text-sm text-slate-700">
+          <label className="flex items-start gap-2 text-sm text-texto">
             <input
               type="checkbox"
-              className="mt-0.5 accent-marca-700"
+              className="mt-0.5 accent-tinta"
               checked={enviarAhora}
               onChange={(e) => setEnviarAhora(e.target.checked)}
             />
             <span>
               Enviar a SUNAT al emitir
-              <span className="block text-xs text-slate-500">Si no, se envía automáticamente en unos segundos.</span>
+              <span className="block text-[13px] text-texto-suave">Si no, se envía automáticamente en unos segundos.</span>
             </span>
           </label>
 
@@ -281,7 +282,7 @@ export function FormularioEmision({
           <button type="submit" className="boton w-full py-2.5" disabled={emitiendo}>
             {emitiendo ? "Emitiendo…" : `Emitir ${esFactura ? "factura" : "boleta"}`}
           </button>
-          <p className="text-xs text-slate-500">
+          <p className="text-[13px] text-texto-suave">
             Al emitir se firma el comprobante y se consume el número. Un comprobante emitido no se puede editar.
           </p>
         </div>

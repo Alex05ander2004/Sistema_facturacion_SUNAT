@@ -7,6 +7,7 @@ using Scalar.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddFacturacion(builder.Configuration);
+builder.Services.AddSesiones(builder.Configuration);
 builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 {
     doc.Info.Title = "Facturación electrónica SUNAT";
@@ -23,12 +24,17 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
 
-app.MapOpenApi();
-app.MapScalarApiReference(o => o.WithTitle("Facturación electrónica"));
-app.MapGet("/", () => Results.Redirect("/scalar")).ExcludeFromDescription();
-app.MapHealthChecks("/health");
+// Documentación y chequeo de salud quedan abiertos; todo lo demás pide sesión.
+app.MapOpenApi().AllowAnonymous();
+app.MapScalarApiReference(o => o.WithTitle("Facturación electrónica")).AllowAnonymous();
+app.MapGet("/", () => Results.Redirect("/scalar")).ExcludeFromDescription().AllowAnonymous();
+app.MapHealthChecks("/health").AllowAnonymous();
 
+app.MapSesiones();
 app.MapCatalogos();
 app.MapComprobantes();
 
@@ -40,6 +46,8 @@ if (app.Configuration.GetValue("BaseDeDatos:MigrarAlIniciar", false))
     if (app.Configuration.GetValue("BaseDeDatos:SembrarDatosDemo", false))
         await DatosDemo.SembrarAsync(db);
 }
+
+await app.CrearAdministradorInicialAsync();
 
 app.Run();
 

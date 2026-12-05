@@ -48,6 +48,7 @@ public static class Endpoints
         var api = app.MapGroup("/api").WithTags("Catálogos");
 
         api.MapGet("/emisor", async (FacturacionDbContext db) => await db.Emisores.AsNoTracking().SingleAsync())
+            .AllowAnonymous() // Son los datos impresos en cada comprobante; la pantalla de ingreso los muestra.
             .WithSummary("Datos de la empresa emisora");
 
         api.MapGet("/series", async (FacturacionDbContext db) =>

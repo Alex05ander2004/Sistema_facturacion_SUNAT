@@ -16,7 +16,7 @@ export function BotonEnviar({ id }: { id: number }) {
       >
         {enviando ? "Enviando a SUNAT…" : "Enviar a SUNAT ahora"}
       </button>
-      {resultado?.error && <p className="text-xs text-red-700">{resultado.error}</p>}
+      {resultado?.error && <p className="text-sm text-rechazado">{resultado.error}</p>}
     </div>
   );
 }

@@ -3,6 +3,7 @@ using Facturacion.Application;
 using Facturacion.Infrastructure.Firma;
 using Facturacion.Infrastructure.Pdf;
 using Facturacion.Infrastructure.Persistencia;
+using Facturacion.Infrastructure.Seguridad;
 using Facturacion.Infrastructure.Sunat;
 using Facturacion.Infrastructure.Ubl;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,8 @@ public static class DependencyInjection
         services.AddSingleton<IFirmadorXml, FirmadorXml>();
         services.AddSingleton<IGeneradorPdf, GeneradorPdf>();
         services.AddScoped<EmitirComprobante>();
+        services.AddSingleton<IHasherClaves, HasherClaves>();
+        services.AddScoped<Autenticacion>();
 
         services.Configure<OpcionesSunat>(config.GetSection("Sunat"));
         services.AddHttpClient<IClienteSunat, ClienteSunat>((sp, http) =>

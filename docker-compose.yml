@@ -26,6 +26,11 @@ services:
       ConnectionStrings__Facturacion: "Host=db;Port=5432;Database=facturacion;Username=facturacion;Password=facturacion_local"
       BaseDeDatos__MigrarAlIniciar: "true"
       BaseDeDatos__SembrarDatosDemo: "true"
+      # Valores solo para probar en tu máquina. En un servidor real pásalos como secretos
+      # (CLAVE_JWT larga y aleatoria, contraseña inicial propia) y cámbiala al primer ingreso.
+      Autenticacion__ClaveJwt: "${CLAVE_JWT:-solo-local-docker-no-usar-en-produccion-0123456789}"
+      Autenticacion__AdministradorInicial__Correo: "${ADMIN_CORREO:-admin@demo.pe}"
+      Autenticacion__AdministradorInicial__Clave: "${ADMIN_CLAVE:-demo-facturacion-2026}"
     ports:
       - "127.0.0.1:8080:8080"
     healthcheck:
@@ -42,6 +47,9 @@ services:
         condition: service_healthy
     environment:
       API_URL: "http://api:8080"
+      # La cookie de sesión exige HTTPS en producción. Aquí se entra por http://localhost;
+      # detrás de un proxy con HTTPS quita esta línea.
+      COOKIE_INSEGURA: "1"
     ports:
       - "127.0.0.1:3000:3000"
 

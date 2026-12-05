@@ -1,4 +1,4 @@
-import { API_URL } from "@/lib/api";
+import { API_URL, autorizacion } from "@/lib/api";
 
 const TIPOS = { pdf: "pdf", xml: "xml", cdr: "cdr" } as const;
 
@@ -10,9 +10,9 @@ export async function GET(_: Request, { params }: RouteContext<"/comprobantes/[i
   const { id, tipo } = await params;
   if (!(tipo in TIPOS) || !/^\d+$/.test(id)) return new Response("No encontrado", { status: 404 });
 
-  const respuesta = await fetch(`${API_URL}/api/comprobantes/${id}/${TIPOS[tipo as keyof typeof TIPOS]}`).catch(
-    () => null,
-  );
+  const respuesta = await fetch(`${API_URL}/api/comprobantes/${id}/${TIPOS[tipo as keyof typeof TIPOS]}`, {
+    headers: await autorizacion(),
+  }).catch(() => null);
   if (!respuesta) return new Response("La API de facturación no está disponible.", { status: 503 });
   if (!respuesta.ok) return new Response("No encontrado", { status: respuesta.status });
 

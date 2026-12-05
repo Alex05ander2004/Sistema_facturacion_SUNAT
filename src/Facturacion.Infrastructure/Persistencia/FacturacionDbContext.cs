@@ -12,6 +12,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
     public DbSet<Producto> Productos => Set<Producto>();
     public DbSet<Serie> Series => Set<Serie>();
     public DbSet<Comprobante> Comprobantes => Set<Comprobante>();
+    public DbSet<Usuario> Usuarios => Set<Usuario>();
 
     public async Task<T> ConSerieBloqueadaAsync<T>(
         string codigoSerie, Func<Serie, Task<T>> operacion, CancellationToken ct = default)
@@ -46,6 +47,16 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<Usuario>(e =>
+        {
+            e.ToTable("usuarios");
+            e.Property(x => x.Nombre).HasMaxLength(120);
+            e.Property(x => x.Correo).HasMaxLength(200);
+            e.HasIndex(x => x.Correo).IsUnique();
+            e.Property(x => x.HashClave).HasMaxLength(200);
+            e.Property(x => x.Rol).HasConversion<string>().HasMaxLength(20);
+        });
+
         b.Entity<Emisor>(e =>
         {
             e.ToTable("emisores");

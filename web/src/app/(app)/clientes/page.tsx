@@ -24,27 +24,27 @@ export default function Clientes() {
 async function Tabla() {
   const clientes = await api.clientes();
   return (
-    <div className="tarjeta overflow-hidden">
-      <table className="w-full text-sm">
-        <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-medium text-slate-500">
+    <div className="tarjeta overflow-x-auto">
+      <table className="libro">
+        <thead>
           <tr>
-            <th className="px-4 py-2.5">Nombre o razón social</th>
-            <th className="px-4 py-2.5">Documento</th>
-            <th className="px-4 py-2.5">Dirección</th>
+            <th>Nombre o razón social</th>
+            <th>Documento</th>
+            <th>Dirección</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody>
           {clientes.map((c) => (
             <tr key={c.id}>
-              <td className="px-4 py-2.5 font-medium text-slate-900">{c.razonSocial}</td>
-              <td className="monto px-4 py-2.5 text-slate-600">
+              <td className="font-semibold text-texto">{c.razonSocial}</td>
+              <td className="monto whitespace-nowrap text-texto-suave">
                 {c.tipoDocumento === "SinDocumento" ? (
-                  <span className="text-slate-400">Sin documento</span>
+                  <span className="text-texto-suave">Sin documento</span>
                 ) : (
                   `${TIPOS_DOCUMENTO[c.tipoDocumento]} ${c.numeroDocumento}`
                 )}
               </td>
-              <td className="px-4 py-2.5 text-slate-600">{c.direccion ?? <span className="text-slate-400">—</span>}</td>
+              <td className="text-texto-suave">{c.direccion ?? <span className="text-texto-suave">—</span>}</td>
             </tr>
           ))}
         </tbody>

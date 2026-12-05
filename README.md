@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 4 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF e interfaz web. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 5 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web e inicio de sesión. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -67,6 +67,8 @@ npm --prefix web run dev
 
 La web queda en <http://localhost:3000>. La API sola, en <http://localhost:5176>: es la documentación interactiva (Scalar), desde donde puedes probar cada endpoint. Al arrancar en desarrollo se aplican las migraciones y se cargan datos de prueba ficticios: una empresa emisora, dos series, tres productos y tres clientes.
 
+Para entrar usa el administrador de desarrollo definido en [`appsettings.Development.json`](src/Facturacion.Api/appsettings.Development.json) (`Autenticacion:AdministradorInicial`). Se crea solo la primera vez, cuando la base no tiene usuarios. Cambia su contraseña en **Mi cuenta**.
+
 En desarrollo los comprobantes van al **servicio beta de SUNAT** con el usuario `20000000001MODDATOS` y la clave `moddatos`. Cada 30 segundos un proceso en segundo plano envía los pendientes; para no esperar, usa `POST /api/comprobantes/{id}/enviar`.
 
 ### Configuración de SUNAT
@@ -80,6 +82,23 @@ En desarrollo los comprobantes van al **servicio beta de SUNAT** con el usuario 
 | `Sunat:IntervaloSegundos` | `30` | Cada cuánto busca pendientes |
 | `Sunat:TimeoutSegundos` | `30` | Espera máxima por la respuesta de SUNAT |
 
+### Inicio de sesión
+
+Todos los endpoints piden un token, salvo `/api/auth/ingresar`, `/api/emisor`, `/health` y la documentación. La web guarda el token en una cookie `httpOnly` y lo manda a la API en cada pedido; el navegador nunca lo ve.
+
+- Contraseñas con PBKDF2 (hasher de ASP.NET Core Identity), mínimo 10 caracteres.
+- Tras 5 intentos fallidos la cuenta se bloquea 15 minutos. Además, la API acepta como máximo 20 intentos de ingreso por minuto desde una misma dirección.
+- Cambiar la contraseña o desactivar una cuenta cierra sus sesiones al instante: cada token lleva un sello que la API compara con la base en cada pedido.
+- Dos roles: **Operador** (emite, envía, registra clientes y productos) y **Administrador** (además gestiona usuarios).
+
+| Clave | Valor por defecto | Para qué |
+|---|---|---|
+| `Autenticacion:ClaveJwt` | — | Firma de los tokens. Obligatoria, al menos 32 caracteres, secreta y aleatoria. La API no arranca sin ella |
+| `Autenticacion:DuracionHoras` | `8` | Vigencia de una sesión |
+| `Autenticacion:AdministradorInicial:Correo` y `:Clave` | — | Cuenta que se crea si la base no tiene usuarios |
+
+En la web, la variable `COOKIE_INSEGURA=1` permite la cookie de sesión sin HTTPS. Úsala solo para probar en tu máquina; en un servidor la web debe ir detrás de HTTPS.
+
 El archivo [`Facturacion.Api.http`](src/Facturacion.Api/Facturacion.Api.http) tiene ejemplos listos para Visual Studio o VS Code.
 
 Para levantar todo en Docker (base de datos, API en el puerto 8080 y web en el 3000):
@@ -87,6 +106,8 @@ Para levantar todo en Docker (base de datos, API en el puerto 8080 y web en el 3
 ```powershell
 docker compose --profile completo up --build
 ```
+
+El `docker-compose.yml` trae una clave de tokens y un administrador solo para uso local. En un servidor define `CLAVE_JWT`, `ADMIN_CORREO` y `ADMIN_CLAVE` como variables de entorno.
 
 ### Pruebas
 
@@ -107,6 +128,11 @@ dotnet test
 | `GET` | `/api/comprobantes/{id}/cdr` | Constancia de recepción de SUNAT (`R-RUC-01-F001-1.zip`) |
 | `GET`, `POST` | `/api/clientes`, `/api/productos` | Catálogos |
 | `GET` | `/api/series`, `/api/emisor` | Configuración del emisor |
+| `POST` | `/api/auth/ingresar` | Inicia sesión y devuelve el token (`Authorization: Bearer ...`) |
+| `GET` | `/api/auth/yo` | Usuario de la sesión |
+| `POST` | `/api/auth/clave` | Cambia la contraseña propia y devuelve un token nuevo |
+| `GET`, `POST` | `/api/usuarios` | Lista y crea usuarios (solo administradores) |
+| `PUT` | `/api/usuarios/{id}/estado` | Activa o desactiva una cuenta (solo administradores) |
 
 Ejemplo:
 
@@ -125,7 +151,8 @@ POST /api/comprobantes
 - [x] **Etapa 2: SUNAT.** ZIP, envío por `sendBill`, lectura del CDR, estados Aceptado / Rechazado / Error y reintentos en segundo plano. Probado contra el servicio beta.
 - [x] **Etapa 3: representación impresa.** PDF A4 con código QR y valor resumen.
 - [x] **Etapa 4: interfaz web.** Next.js 16: lista con filtro por estado, emisión con totales en vivo, detalle con respuesta de SUNAT y envío manual, descarga de PDF, XML y CDR, clientes y productos.
-- [ ] **Siguiente:** inicio de sesión (hoy ni la API ni la web tienen autenticación: úsalas solo en una red de confianza), pruebas de integración y consulta de CDR.
+- [x] **Etapa 5: inicio de sesión.** Usuarios con roles, contraseñas con hash, bloqueo por intentos, tokens que se invalidan al cambiar la contraseña o desactivar la cuenta, y nueva identidad visual de la web.
+- [ ] **Siguiente:** pruebas de integración y consulta de CDR (`getStatusCdr`).
 
 Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de crédito y débito, la comunicación de baja, otras monedas y la consulta de CDR (`getStatusCdr`) para recuperar la respuesta de un envío cuya conexión se cortó.
 

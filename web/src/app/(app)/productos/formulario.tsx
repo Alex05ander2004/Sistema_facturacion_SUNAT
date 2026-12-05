@@ -27,7 +27,7 @@ export function FormularioProducto() {
       action={accion}
       className="tarjeta space-y-4 self-start p-5"
     >
-      <h2 className="text-sm font-medium text-slate-700">Nuevo producto</h2>
+      <h2 className="font-bold text-texto">Nuevo producto</h2>
       <div className="grid grid-cols-[1fr_7rem] gap-3">
         <div>
           <label htmlFor="codigo" className="etiqueta">
@@ -66,10 +66,10 @@ export function FormularioProducto() {
         />
         <input type="hidden" name="valorUnitario" value={valorUnitario || ""} />
         {valorUnitario > 0 && (
-          <p className="mt-1.5 text-xs text-slate-500">
+          <p className="mt-1.5 text-[13px] text-texto-suave">
             Valor sin IGV: <span className="monto">S/ {valorUnitario.toFixed(4)}</span>
             {precioResultante !== redondear(precioNumero) && (
-              <span className="block text-amber-700">
+              <span className="block text-pendiente">
                 Por redondeo, el precio quedará en {formatoSoles(precioResultante)}.
               </span>
             )}

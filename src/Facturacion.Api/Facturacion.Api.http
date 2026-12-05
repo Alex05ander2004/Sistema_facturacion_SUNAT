@@ -1,13 +1,28 @@
 @api = http://localhost:5176
 
+### Iniciar sesión (administrador de desarrollo, ver appsettings.Development.json)
+# @name ingreso
+POST {{api}}/api/auth/ingresar
+Content-Type: application/json
+
+{
+  "correo": "admin@demo.pe",
+  "clave": "demo-facturacion-2026"
+}
+
+@token = {{ingreso.response.body.$.token}}
+
 ### Productos disponibles
 GET {{api}}/api/productos
+Authorization: Bearer {{token}}
 
 ### Clientes
 GET {{api}}/api/clientes
+Authorization: Bearer {{token}}
 
 ### Emitir una factura (cliente con RUC: id 1)
 POST {{api}}/api/comprobantes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -21,6 +36,7 @@ Content-Type: application/json
 
 ### Emitir una boleta sin documento (clientes varios: id 3)
 POST {{api}}/api/comprobantes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -31,18 +47,24 @@ Content-Type: application/json
 
 ### Comprobantes emitidos
 GET {{api}}/api/comprobantes
+Authorization: Bearer {{token}}
 
 ### XML firmado del comprobante 1
 GET {{api}}/api/comprobantes/1/xml
+Authorization: Bearer {{token}}
 
 ### PDF del comprobante 1 (representación impresa con QR)
 GET {{api}}/api/comprobantes/1/pdf
+Authorization: Bearer {{token}}
 
 ### Enviar el comprobante 1 a SUNAT ahora (servicio beta)
 POST {{api}}/api/comprobantes/1/enviar
+Authorization: Bearer {{token}}
 
 ### Constancia de recepción (CDR) del comprobante 1
 GET {{api}}/api/comprobantes/1/cdr
+Authorization: Bearer {{token}}
 
 ### Comprobantes que esperan envío o reintento
 GET {{api}}/api/comprobantes?estado=Pendiente
+Authorization: Bearer {{token}}

@@ -10,6 +10,7 @@ public interface IFacturacionDbContext
     DbSet<Producto> Productos { get; }
     DbSet<Serie> Series { get; }
     DbSet<Comprobante> Comprobantes { get; }
+    DbSet<Usuario> Usuarios { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 
@@ -62,4 +63,16 @@ public interface IReloj
 public interface IClienteSunat
 {
     Task<ResultadoEnvio> EnviarAsync(string nombreArchivo, string xmlFirmado, CancellationToken ct = default);
+}
+
+/// <summary>Calcula y verifica hashes de contraseña (lento a propósito, con sal).</summary>
+public interface IHasherClaves
+{
+    string Hashear(string clave);
+
+    /// <summary>
+    /// True si la contraseña corresponde al hash. <paramref name="debeRehashear"/> indica que el hash
+    /// usa parámetros viejos y conviene recalcularlo ahora que se conoce la contraseña.
+    /// </summary>
+    bool Verificar(string hash, string clave, out bool debeRehashear);
 }

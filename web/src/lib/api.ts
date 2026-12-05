@@ -1,4 +1,7 @@
 import "server-only";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { COOKIE_SESION, type Rol } from "./token";
 
 /**
  * Cliente de la API de facturación. Solo se usa en el servidor (Server Components,
@@ -101,26 +104,72 @@ export class ErrorApi extends Error {
   }
 }
 
-async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
+/** Cabecera Authorization con el token guardado en la cookie de sesión. */
+export async function autorizacion(): Promise<Record<string, string>> {
+  const token = (await cookies()).get(COOKIE_SESION)?.value;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function pedir<T>(ruta: string, opciones: RequestInit & { anonimo?: boolean } = {}): Promise<T> {
+  const { anonimo, ...init } = opciones;
   let respuesta: Response;
   try {
     respuesta = await fetch(`${API_URL}${ruta}`, {
       ...init,
-      headers: { "Content-Type": "application/json", ...init?.headers },
+      headers: {
+        "Content-Type": "application/json",
+        ...(anonimo ? {} : await autorizacion()),
+        ...init.headers,
+      },
     });
   } catch {
     throw new ErrorApi(`No se pudo conectar con la API en ${API_URL}. ¿Está corriendo?`, 503);
   }
 
+  // La sesión venció, se cerró desde otro lado o la cuenta se desactivó: a ingresar de nuevo.
+  if (respuesta.status === 401 && !anonimo) redirect("/ingresar?vencida=1");
+
   if (!respuesta.ok) {
     const problema = await respuesta.json().catch(() => null);
-    throw new ErrorApi(problema?.title ?? `La API respondió ${respuesta.status}.`, respuesta.status);
+    const porDefecto =
+      respuesta.status === 403
+        ? "Tu usuario no tiene permiso para esta acción."
+        : respuesta.status === 429
+          ? "Demasiados intentos seguidos. Espera un minuto y vuelve a intentar."
+          : `La API respondió ${respuesta.status}.`;
+    throw new ErrorApi(problema?.title ?? porDefecto, respuesta.status);
   }
-  return respuesta.json() as Promise<T>;
+  return respuesta.status === 204 ? (undefined as T) : (respuesta.json() as Promise<T>);
+}
+
+export interface Usuario {
+  id: number;
+  nombre: string;
+  correo: string;
+  rol: Rol;
+  activo: boolean;
+  ultimoIngreso: string | null;
+}
+
+export interface Sesion {
+  token: string;
+  expira: string;
+  usuario: Usuario;
 }
 
 export const api = {
-  emisor: () => pedir<Emisor>("/api/emisor"),
+  // Los datos del emisor salen impresos en cada comprobante: la API los da sin sesión.
+  emisor: () => pedir<Emisor>("/api/emisor", { anonimo: true }),
+  ingresar: (correo: string, clave: string) =>
+    pedir<Sesion>("/api/auth/ingresar", { method: "POST", body: JSON.stringify({ correo, clave }), anonimo: true }),
+  cambiarClave: (claveActual: string, claveNueva: string) =>
+    pedir<Sesion>("/api/auth/clave", { method: "POST", body: JSON.stringify({ claveActual, claveNueva }) }),
+  usuarios: () => pedir<Usuario[]>("/api/usuarios"),
+  crearUsuario: (cuerpo: { nombre: string; correo: string; rol: Rol; clave: string }) =>
+    pedir<Usuario>("/api/usuarios", { method: "POST", body: JSON.stringify(cuerpo) }),
+  cambiarEstadoUsuario: (id: number, activo: boolean) =>
+    pedir<Usuario>(`/api/usuarios/${id}/estado`, { method: "PUT", body: JSON.stringify({ activo }) }),
+
   series: () => pedir<Serie[]>("/api/series"),
   clientes: () => pedir<Cliente[]>("/api/clientes"),
   productos: () => pedir<Producto[]>("/api/productos"),

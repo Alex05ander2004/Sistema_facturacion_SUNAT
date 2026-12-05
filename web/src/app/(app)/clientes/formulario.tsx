@@ -18,7 +18,7 @@ export function FormularioCliente() {
 
   return (
     <form action={accion} className="tarjeta space-y-4 self-start p-5">
-      <h2 className="text-sm font-medium text-slate-700">Nuevo cliente</h2>
+      <h2 className="font-bold text-texto">Nuevo cliente</h2>
       <div>
         <label htmlFor="tipoDocumento" className="etiqueta">
           Tipo de documento
@@ -51,7 +51,7 @@ export function FormularioCliente() {
           />
         </div>
       )}
-      <p className="-mt-2 text-xs text-slate-500">{AYUDA[tipo]}</p>
+      <p className="-mt-2 text-[13px] text-texto-suave">{AYUDA[tipo]}</p>
       <div>
         <label htmlFor="razonSocial" className="etiqueta">
           {tipo === "Ruc" ? "Razón social" : "Nombre"}
@@ -60,7 +60,7 @@ export function FormularioCliente() {
       </div>
       <div>
         <label htmlFor="direccion" className="etiqueta">
-          Dirección <span className="font-normal text-slate-400">(opcional)</span>
+          Dirección <span className="font-normal text-texto-suave">(opcional)</span>
         </label>
         <input id="direccion" name="direccion" className="campo" defaultValue={v.direccion} />
       </div>

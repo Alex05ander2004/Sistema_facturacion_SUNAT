@@ -1,47 +1,156 @@
 @import "tailwindcss";
 
+/*
+ * Dirección visual: "papel de columnas".
+ * El mundo de un comprobante de pago peruano: la hoja verde pálido de los cuadernos
+ * contables, la tinta azul del formato impreso (la misma del PDF), el morado de los
+ * sellos y la tinta roja de la numeradora que pone el número a cada talonario.
+ */
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  /* El mismo azul de la representación impresa en PDF. */
-  --color-marca-50: #eef3f9;
-  --color-marca-100: #d6e1ef;
-  --color-marca-500: #2f5687;
-  --color-marca-600: #26487a;
-  --color-marca-700: #1f3a5f;
-  --color-marca-800: #172c49;
-  --color-marca-900: #101f34;
+  --font-sans: var(--font-atkinson);
+  --font-numero: var(--font-atkinson-mono);
+
+  /* Papel y renglones */
+  --color-papel: #e9efe8;
+  --color-hoja: #fbfcfa;
+  --color-renglon: #cbd9cd;
+  --color-renglon-suave: #e2ebe3;
+
+  /* Tintas */
+  --color-tinta: #1f3a5f;
+  --color-tinta-oscura: #142844;
+  --color-texto: #17212c;
+  --color-texto-suave: #4a5866;
+  --color-sello: #5b3f8c;
+  --color-numeradora: #b0282d;
+
+  /* Estados ante SUNAT */
+  --color-aceptado: #2c6a3f;
+  --color-pendiente: #8a5f0c;
+  --color-rechazado: #a3262a;
+  --color-error: #4f5b67;
 }
 
 body {
-  @apply bg-slate-50 text-slate-800;
+  @apply bg-papel font-sans text-texto;
+  font-size: 15px;
+  line-height: 1.55;
 }
 
-/* Montos alineados por columna. */
+::selection {
+  background: color-mix(in srgb, var(--color-sello) 22%, transparent);
+}
+
+/* Montos y documentos alineados por columna. */
 .monto {
   font-variant-numeric: tabular-nums;
 }
 
+/* Número de comprobante, RUC: como los imprime la numeradora. */
+.numero {
+  font-family: var(--font-numero);
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: 0.01em;
+}
+
+/*
+ * Borde perforado de talonario: una columna de agujeros sobre una línea punteada.
+ * Se usa en el borde de la barra lateral y en el talón de la pantalla de ingreso.
+ */
+.perforado {
+  background-image:
+    radial-gradient(circle at center, var(--color-papel) 4px, var(--color-renglon) 4.5px, var(--color-renglon) 5px, transparent 5.5px),
+    linear-gradient(to bottom, var(--color-renglon) 50%, transparent 50%);
+  background-size:
+    100% 22px,
+    1px 6px;
+  background-repeat: repeat-y, repeat-y;
+  background-position:
+    center top,
+    center top;
+}
+
 @layer components {
   .campo {
-    @apply block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-xs
-      placeholder:text-slate-400 focus:border-marca-500 focus:ring-2 focus:ring-marca-500/20 focus:outline-none
-      disabled:bg-slate-100 disabled:text-slate-500;
+    @apply block w-full rounded-[3px] border border-renglon bg-hoja px-3 py-2 text-[15px] text-texto
+      transition-colors placeholder:text-texto-suave/60
+      focus:border-tinta focus:outline-2 focus:outline-offset-1 focus:outline-sello/40
+      disabled:bg-papel disabled:text-texto-suave;
   }
   .etiqueta {
-    @apply mb-1 block text-xs font-medium text-slate-600;
+    @apply mb-1 block text-sm font-semibold text-texto;
+  }
+  .ayuda {
+    @apply mt-1 text-[13px] text-texto-suave;
   }
   .boton {
-    @apply inline-flex items-center justify-center gap-2 rounded-md bg-marca-700 px-4 py-2 text-sm font-medium
-      text-white shadow-xs transition hover:bg-marca-800 focus-visible:ring-2 focus-visible:ring-marca-500/40
-      focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-[3px] bg-tinta px-4 py-2
+      text-[15px] font-semibold text-hoja transition-colors hover:bg-tinta-oscura
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sello
+      disabled:cursor-not-allowed disabled:opacity-60;
   }
   .boton-secundario {
-    @apply inline-flex items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2
-      text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 focus-visible:ring-2
-      focus-visible:ring-marca-500/40 focus-visible:outline-none disabled:opacity-60;
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-[3px] border border-tinta/40
+      bg-hoja px-3 py-2 text-[15px] font-semibold text-tinta transition-colors hover:border-tinta hover:bg-papel
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sello disabled:opacity-60;
   }
+  .enlace {
+    @apply cursor-pointer font-semibold text-tinta underline decoration-tinta/30 underline-offset-3 transition-colors
+      hover:decoration-tinta focus-visible:outline-2 focus-visible:outline-sello;
+  }
+  /* Hoja de trabajo: superficie blanca con el borde del papel, sin sombra. */
   .tarjeta {
-    @apply rounded-lg border border-slate-200 bg-white shadow-xs;
+    @apply rounded-[4px] border border-renglon bg-hoja;
   }
+
+  /*
+   * Tabla de libro contable: renglones verdes, doble raya bajo el encabezado
+   * y columnas separadas por una línea fina, como el papel de columnas.
+   */
+  .libro {
+    @apply w-full border-collapse text-[15px];
+  }
+  .libro thead th {
+    @apply border-b-[3px] border-double border-renglon px-4 py-2.5 text-left text-sm font-semibold whitespace-nowrap text-texto-suave;
+  }
+  .libro tbody td {
+    @apply border-b border-renglon-suave px-4 py-2.5 align-middle;
+  }
+  .libro tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .libro th + th,
+  .libro td + td {
+    @apply border-l border-l-renglon-suave;
+  }
+  .libro tbody tr {
+    @apply transition-colors hover:bg-papel/60;
+  }
+  /* Total con doble subrayado, la convención contable para la cifra final. */
+  .total-final {
+    @apply border-b-[3px] border-double border-texto pb-0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* La misma perforación, en horizontal, para pantallas angostas. */
+.perforado-horizontal {
+  background-image:
+    radial-gradient(circle at center, var(--color-papel) 4px, var(--color-renglon) 4.5px, var(--color-renglon) 5px, transparent 5.5px),
+    linear-gradient(to right, var(--color-renglon) 50%, transparent 50%);
+  background-size:
+    22px 100%,
+    6px 1px;
+  background-repeat: repeat-x, repeat-x;
+  background-position:
+    left center,
+    left center;
 }

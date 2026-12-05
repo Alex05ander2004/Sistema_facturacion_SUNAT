@@ -1,15 +1,15 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { api, ErrorApi, type TipoDocumento } from "@/lib/api";
+import { borrarSesion, guardarSesion } from "@/lib/sesion";
+import { destinoSeguro, type Rol } from "@/lib/token";
 
 /**
  * Server Actions: el navegador llama a estas funciones y ellas llaman a la API.
  * Devuelven { error } con el motivo que dio la API para mostrarlo en el formulario.
- *
- * Ojo: hoy ni la API ni esta web tienen inicio de sesión. Antes de exponerlas fuera de
- * una red de confianza hay que agregar autenticación aquí y en la API.
+ * Cada llamada lleva el token de la cookie de sesión; la API decide si se permite.
  */
 export type Resultado = { error?: string; ok?: string; valores?: Record<string, string> } | undefined;
 
@@ -17,7 +17,68 @@ export type Resultado = { error?: string; ok?: string; valores?: Record<string, 
 const valoresDe = (datos: FormData) =>
   Object.fromEntries([...datos.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, String(v)]));
 
-const motivo = (e: unknown) => (e instanceof ErrorApi ? e.message : "Ocurrió un error inesperado.");
+const motivo = (e: unknown) => {
+  // Deja pasar las redirecciones de Next.js (por ejemplo, a /ingresar si venció la sesión).
+  unstable_rethrow(e);
+  return e instanceof ErrorApi ? e.message : "Ocurrió un error inesperado.";
+};
+
+const texto = (datos: FormData, campo: string) => String(datos.get(campo) ?? "");
+
+export async function ingresar(_: Resultado, datos: FormData): Promise<Resultado> {
+  try {
+    await guardarSesion(await api.ingresar(texto(datos, "correo"), texto(datos, "clave")));
+  } catch (e) {
+    // La contraseña nunca vuelve al formulario.
+    return { error: motivo(e), valores: { correo: texto(datos, "correo") } };
+  }
+  redirect(destinoSeguro(datos.get("desde")));
+}
+
+export async function salir() {
+  await borrarSesion();
+  redirect("/ingresar");
+}
+
+export async function cambiarClave(_: Resultado, datos: FormData): Promise<Resultado> {
+  if (texto(datos, "claveNueva") !== texto(datos, "confirmacion"))
+    return { error: "La nueva contraseña y su confirmación no coinciden." };
+  try {
+    // La API devuelve un token nuevo: las otras sesiones se cierran, esta sigue.
+    await guardarSesion(await api.cambiarClave(texto(datos, "claveActual"), texto(datos, "claveNueva")));
+    return { ok: "Contraseña cambiada. Se cerraron tus sesiones en otros equipos." };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
+
+export async function crearUsuario(_: Resultado, datos: FormData): Promise<Resultado> {
+  try {
+    const u = await api.crearUsuario({
+      nombre: texto(datos, "nombre"),
+      correo: texto(datos, "correo"),
+      rol: texto(datos, "rol") as Rol,
+      clave: texto(datos, "clave"),
+    });
+    refresh();
+    return { ok: `Usuario ${u.correo} creado. Comparte la contraseña inicial por un medio seguro.` };
+  } catch (e) {
+    // La contraseña inicial no vuelve al formulario.
+    const valores = valoresDe(datos);
+    delete valores.clave;
+    return { error: motivo(e), valores };
+  }
+}
+
+export async function cambiarEstadoUsuario(id: number, activo: boolean): Promise<Resultado> {
+  try {
+    await api.cambiarEstadoUsuario(id, activo);
+    refresh();
+    return { ok: activo ? "Usuario activado." : "Usuario desactivado." };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
 
 export async function enviarComprobante(id: number): Promise<Resultado> {
   try {
