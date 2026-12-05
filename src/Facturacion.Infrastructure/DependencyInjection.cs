@@ -2,6 +2,7 @@ using System.Security.Cryptography.X509Certificates;
 using Facturacion.Application;
 using Facturacion.Infrastructure.Firma;
 using Facturacion.Infrastructure.Persistencia;
+using Facturacion.Infrastructure.Sunat;
 using Facturacion.Infrastructure.Ubl;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -26,6 +27,12 @@ public static class DependencyInjection
         services.AddSingleton(sp => CargarCertificado(config, sp.GetRequiredService<ILogger<FirmadorXml>>()));
         services.AddSingleton<IFirmadorXml, FirmadorXml>();
         services.AddScoped<EmitirComprobante>();
+
+        services.Configure<OpcionesSunat>(config.GetSection("Sunat"));
+        services.AddHttpClient<IClienteSunat, ClienteSunat>((sp, http) =>
+            http.Timeout = TimeSpan.FromSeconds(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesSunat>>().Value.TimeoutSegundos));
+        services.AddScoped<EnviarComprobante>();
+        services.AddHostedService<EnvioAutomatico>();
         return services;
     }
 
@@ -50,4 +57,6 @@ internal sealed class RelojPeru(TimeProvider tiempo) : IReloj
     private static readonly TimeZoneInfo ZonaPeru = TimeZoneInfo.FindSystemTimeZoneById("America/Lima");
 
     public DateOnly Hoy => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(tiempo.GetUtcNow(), ZonaPeru).DateTime);
+
+    public DateTimeOffset Ahora => tiempo.GetUtcNow();
 }

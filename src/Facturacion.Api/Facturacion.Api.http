@@ -34,3 +34,12 @@ GET {{api}}/api/comprobantes
 
 ### XML firmado del comprobante 1
 GET {{api}}/api/comprobantes/1/xml
+
+### Enviar el comprobante 1 a SUNAT ahora (servicio beta)
+POST {{api}}/api/comprobantes/1/enviar
+
+### Constancia de recepción (CDR) del comprobante 1
+GET {{api}}/api/comprobantes/1/cdr
+
+### Comprobantes que esperan envío o reintento
+GET {{api}}/api/comprobantes?estado=Pendiente

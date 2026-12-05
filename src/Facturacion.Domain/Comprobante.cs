@@ -71,6 +71,21 @@ public sealed class Comprobante
     /// <summary>DigestValue de la firma. Va en el código QR de la representación impresa.</summary>
     public string? HashFirma { get; private set; }
 
+    /// <summary>Código de la última respuesta de SUNAT (0 = aceptado).</summary>
+    public string? CodigoRespuestaSunat { get; private set; }
+    public string? DescripcionRespuestaSunat { get; private set; }
+    /// <summary>Observaciones del CDR (códigos 4000+), una por línea.</summary>
+    public string? ObservacionesSunat { get; private set; }
+    /// <summary>Constancia de recepción (CDR) tal como la devolvió SUNAT, en ZIP.</summary>
+    public byte[]? Cdr { get; private set; }
+    public int IntentosEnvio { get; private set; }
+    /// <summary>Cuándo puede reintentarse el envío automático. Nulo: en cuanto se pueda.</summary>
+    public DateTimeOffset? ProximoIntento { get; private set; }
+    public DateTimeOffset? FechaRespuestaSunat { get; private set; }
+
+    /// <summary>Tras estos intentos fallidos el envío automático se detiene y el comprobante pasa a Error.</summary>
+    public const int MaximoIntentos = 10;
+
     private readonly List<ComprobanteLinea> _lineas = [];
     public IReadOnlyList<ComprobanteLinea> Lineas => _lineas;
 
@@ -127,6 +142,52 @@ public sealed class Comprobante
         XmlFirmado = xmlFirmado;
         HashFirma = hash;
     }
+
+    /// <summary>
+    /// Registra la respuesta de SUNAT a un envío. Solo un comprobante pendiente puede enviarse:
+    /// uno aceptado o rechazado ya tiene su respuesta definitiva.
+    /// </summary>
+    public void RegistrarEnvio(ResultadoEnvio resultado, DateTimeOffset ahora)
+    {
+        if (Estado != EstadoSunat.Pendiente)
+            throw new DomainException($"El comprobante {Numero} ya fue enviado a SUNAT (estado {Estado}).");
+
+        IntentosEnvio++;
+        CodigoRespuestaSunat = resultado.Codigo;
+        DescripcionRespuestaSunat = Recortar(resultado.Descripcion, 1000);
+        FechaRespuestaSunat = ahora;
+
+        switch (resultado.Tipo)
+        {
+            case TipoResultadoEnvio.Aceptado:
+                Estado = EstadoSunat.Aceptado;
+                ObservacionesSunat = resultado.Observaciones.Count == 0 ? null : string.Join('\n', resultado.Observaciones);
+                Cdr = resultado.Cdr;
+                ProximoIntento = null;
+                break;
+            case TipoResultadoEnvio.Rechazado:
+                Estado = EstadoSunat.Rechazado;
+                Cdr = resultado.Cdr;
+                ProximoIntento = null;
+                break;
+            case TipoResultadoEnvio.Error:
+                Estado = EstadoSunat.Error;
+                ProximoIntento = null;
+                break;
+            case TipoResultadoEnvio.FalloTemporal when IntentosEnvio >= MaximoIntentos:
+                Estado = EstadoSunat.Error;
+                DescripcionRespuestaSunat = Recortar(
+                    $"Sin respuesta de SUNAT tras {IntentosEnvio} intentos. Último error: {resultado.Descripcion}", 1000);
+                ProximoIntento = null;
+                break;
+            case TipoResultadoEnvio.FalloTemporal:
+                // Espera creciente: 1, 2, 4, 8... minutos, como máximo una hora.
+                ProximoIntento = ahora.AddMinutes(Math.Min(Math.Pow(2, IntentosEnvio - 1), 60));
+                break;
+        }
+    }
+
+    private static string Recortar(string texto, int maximo) => texto.Length <= maximo ? texto : texto[..maximo];
 
     /// <summary>Nombre de archivo que exige SUNAT: RUC-TIPO-SERIE-CORRELATIVO.</summary>
     public string NombreArchivo(string rucEmisor) => $"{rucEmisor}-{Tipo.Codigo()}-{Serie}-{Correlativo}";

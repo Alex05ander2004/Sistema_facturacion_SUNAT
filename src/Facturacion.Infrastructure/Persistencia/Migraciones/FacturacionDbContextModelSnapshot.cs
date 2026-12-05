@@ -63,6 +63,9 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<byte[]>("Cdr")
+                        .HasColumnType("bytea");
+
                     b.Property<string>("ClienteDireccion")
                         .HasColumnType("text");
 
@@ -79,8 +82,16 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                     b.Property<int>("ClienteTipoDocumento")
                         .HasColumnType("integer");
 
+                    b.Property<string>("CodigoRespuestaSunat")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<int>("Correlativo")
                         .HasColumnType("integer");
+
+                    b.Property<string>("DescripcionRespuestaSunat")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Estado")
                         .IsRequired()
@@ -90,14 +101,26 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                     b.Property<DateOnly>("FechaEmision")
                         .HasColumnType("date");
 
+                    b.Property<DateTimeOffset?>("FechaRespuestaSunat")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("HashFirma")
                         .HasColumnType("text");
+
+                    b.Property<int>("IntentosEnvio")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Moneda")
                         .IsRequired()
                         .HasMaxLength(3)
                         .HasColumnType("character(3)")
                         .IsFixedLength();
+
+                    b.Property<string>("ObservacionesSunat")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("ProximoIntento")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Serie")
                         .IsRequired()
@@ -124,6 +147,8 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Estado", "ProximoIntento");
 
                     b.HasIndex("Serie", "Correlativo")
                         .IsUnique();

@@ -23,16 +23,23 @@ public sealed record ComprobanteDetalle(
     int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision, string Moneda,
     TipoDocumentoIdentidad ClienteTipoDocumento, string ClienteNumeroDocumento, string ClienteRazonSocial,
     decimal TotalGravado, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
-    IReadOnlyList<LineaDetalle> Lineas)
+    RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas)
 {
     public static ComprobanteDetalle Desde(Comprobante c) => new(
         c.Id, c.Tipo, c.Numero, c.FechaEmision, c.Moneda,
         c.ClienteTipoDocumento, c.ClienteNumeroDocumento, c.ClienteRazonSocial,
         c.TotalGravado, c.TotalIgv, c.Total, c.Estado, c.HashFirma,
+        new RespuestaSunat(c.CodigoRespuestaSunat, c.DescripcionRespuestaSunat,
+            c.ObservacionesSunat?.Split('\n') ?? [], c.Cdr is not null,
+            c.IntentosEnvio, c.ProximoIntento, c.FechaRespuestaSunat),
         c.Lineas.Select(l => new LineaDetalle(
             l.Orden, l.CodigoProducto, l.Descripcion, l.UnidadMedida, l.Cantidad,
             l.ValorUnitario, l.PrecioUnitario, l.ValorVenta, l.Igv)).ToList());
 }
+
+public sealed record RespuestaSunat(
+    string? Codigo, string? Descripcion, IReadOnlyList<string> Observaciones, bool TieneCdr,
+    int Intentos, DateTimeOffset? ProximoIntento, DateTimeOffset? FechaRespuesta);
 
 public static class Endpoints
 {
@@ -97,10 +104,11 @@ public static class Endpoints
             .WithSummary("Emitir una factura o boleta")
             .WithDescription("Calcula el IGV, asigna el siguiente número de la serie, genera el XML UBL 2.1 y lo firma.");
 
-        api.MapGet("/", async (FacturacionDbContext db, int pagina = 1, int tamano = 20) =>
+        api.MapGet("/", async (FacturacionDbContext db, EstadoSunat? estado, int pagina = 1, int tamano = 20) =>
             {
                 tamano = Math.Clamp(tamano, 1, 100);
                 return await db.Comprobantes.AsNoTracking()
+                    .Where(c => estado == null || c.Estado == estado)
                     .OrderByDescending(c => c.Id)
                     .Skip((Math.Max(pagina, 1) - 1) * tamano).Take(tamano)
                     .Select(c => new ComprobanteResumen(
@@ -108,7 +116,8 @@ public static class Endpoints
                         c.ClienteRazonSocial, c.Total, c.Estado))
                     .ToListAsync();
             })
-            .WithSummary("Comprobantes emitidos, del más reciente al más antiguo");
+            .WithSummary("Comprobantes emitidos, del más reciente al más antiguo")
+            .WithDescription("Filtra por estado con ?estado=Pendiente, Aceptado, Rechazado o Error.");
 
         api.MapGet("/{id:int}", async (int id, FacturacionDbContext db) =>
                 await db.Comprobantes.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id) is { } c
@@ -125,5 +134,21 @@ public static class Endpoints
                 return Results.File(Encoding.UTF8.GetBytes(c.XmlFirmado), "application/xml", $"{c.NombreArchivo(ruc)}.xml");
             })
             .WithSummary("Descargar el XML firmado, con el nombre de archivo que exige SUNAT");
+
+        api.MapPost("/{id:int}/enviar", async (int id, EnviarComprobante enviar, CancellationToken ct) =>
+                ComprobanteDetalle.Desde(await enviar.EjecutarAsync(id, ct: ct)))
+            .WithSummary("Enviar a SUNAT ahora")
+            .WithDescription("Envía el comprobante pendiente sin esperar al envío automático y devuelve la respuesta de SUNAT. "
+                + "Si SUNAT no responde, el comprobante sigue pendiente y se reintenta más tarde.");
+
+        api.MapGet("/{id:int}/cdr", async (int id, FacturacionDbContext db) =>
+            {
+                var c = await db.Comprobantes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+                if (c?.Cdr is null) return Results.NotFound();
+
+                var ruc = await db.Emisores.Select(e => e.Ruc).SingleAsync();
+                return Results.File(c.Cdr, "application/zip", $"R-{c.NombreArchivo(ruc)}.zip");
+            })
+            .WithSummary("Descargar la constancia de recepción (CDR) de SUNAT");
     }
 }

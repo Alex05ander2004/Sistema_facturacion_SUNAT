@@ -19,6 +19,12 @@ public interface IFacturacionDbContext
     /// obtienen el mismo correlativo.
     /// </summary>
     Task<T> ConSerieBloqueadaAsync<T>(string codigoSerie, Func<Serie, Task<T>> operacion, CancellationToken ct = default);
+
+    /// <summary>
+    /// Ejecuta la operación en una transacción, con el comprobante bloqueado para escritura.
+    /// Así un envío manual y el envío automático nunca mandan el mismo comprobante a la vez.
+    /// </summary>
+    Task<T> ConComprobanteBloqueadoAsync<T>(int id, Func<Comprobante, Task<T>> operacion, CancellationToken ct = default);
 }
 
 /// <summary>Genera el XML UBL 2.1 del comprobante, todavía sin firmar.</summary>
@@ -39,4 +45,15 @@ public interface IFirmadorXml
 public interface IReloj
 {
     DateOnly Hoy { get; }
+
+    DateTimeOffset Ahora { get; }
+}
+
+/// <summary>
+/// Envía el XML firmado al servicio sendBill de SUNAT y devuelve su respuesta clasificada.
+/// Nunca lanza por errores de red o de SUNAT: los devuelve como <see cref="ResultadoEnvio"/>.
+/// </summary>
+public interface IClienteSunat
+{
+    Task<ResultadoEnvio> EnviarAsync(string nombreArchivo, string xmlFirmado, CancellationToken ct = default);
 }

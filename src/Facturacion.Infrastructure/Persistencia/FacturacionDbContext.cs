@@ -29,6 +29,21 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
         return resultado;
     }
 
+    public async Task<T> ConComprobanteBloqueadoAsync<T>(
+        int id, Func<Comprobante, Task<T>> operacion, CancellationToken ct = default)
+    {
+        await using var transaccion = await Database.BeginTransactionAsync(ct);
+
+        // Primero se bloquea la fila; luego se carga el comprobante (con sus líneas) ya bloqueado.
+        await Database.ExecuteSqlAsync($"SELECT 1 FROM comprobantes WHERE \"Id\" = {id} FOR UPDATE", ct);
+        var comprobante = await Comprobantes.SingleOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new DomainException($"El comprobante {id} no existe.");
+
+        var resultado = await operacion(comprobante);
+        await transaccion.CommitAsync(ct);
+        return resultado;
+    }
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Emisor>(e =>
@@ -80,6 +95,10 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             // Segunda defensa: aunque fallara el control de concurrencia, la base no acepta números repetidos.
             e.HasIndex(x => new { x.Serie, x.Correlativo }).IsUnique();
             e.Ignore(x => x.Numero);
+            e.Property(x => x.CodigoRespuestaSunat).HasMaxLength(10);
+            e.Property(x => x.DescripcionRespuestaSunat).HasMaxLength(1000);
+            // Para que el envío automático encuentre rápido lo pendiente.
+            e.HasIndex(x => new { x.Estado, x.ProximoIntento });
 
             e.OwnsMany(x => x.Lineas, l =>
             {

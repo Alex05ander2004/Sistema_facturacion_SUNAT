@@ -18,10 +18,14 @@ public enum TipoDocumentoIdentidad
 /// <summary>Estado del comprobante frente a SUNAT.</summary>
 public enum EstadoSunat
 {
-    /// <summary>Generado y firmado, aún no enviado.</summary>
+    /// <summary>Generado y firmado, aún no enviado o esperando un reintento.</summary>
     Pendiente,
+    /// <summary>SUNAT lo aceptó; puede tener observaciones.</summary>
     Aceptado,
+    /// <summary>SUNAT lo rechazó. El número queda usado y no se puede volver a enviar.</summary>
     Rechazado,
+    /// <summary>SUNAT no lo recibió y reintentar no sirve: hay que revisarlo a mano.</summary>
+    Error,
 }
 
 public static class Catalogos
