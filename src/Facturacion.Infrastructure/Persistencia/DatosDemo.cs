@@ -1,0 +1,45 @@
+using Facturacion.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace Facturacion.Infrastructure.Persistencia;
+
+/// <summary>
+/// Datos ficticios para probar el sistema. El RUC 20000000001 no pertenece a ninguna empresa real.
+/// </summary>
+public static class DatosDemo
+{
+    public const string RucDemo = "20000000001";
+
+    public static async Task SembrarAsync(FacturacionDbContext db, CancellationToken ct = default)
+    {
+        if (await db.Emisores.AnyAsync(ct)) return;
+
+        db.Emisores.Add(new Emisor
+        {
+            Ruc = RucDemo,
+            RazonSocial = "EMPRESA DEMO S.A.C.",
+            NombreComercial = "DEMO",
+            Ubigeo = "040101",
+            Departamento = "AREQUIPA",
+            Provincia = "AREQUIPA",
+            Distrito = "AREQUIPA",
+            Direccion = "CALLE FICTICIA 123",
+        });
+
+        db.Series.AddRange(
+            Serie.Crear(TipoComprobante.Factura, "F001"),
+            Serie.Crear(TipoComprobante.Boleta, "B001"));
+
+        db.Productos.AddRange(
+            Producto.Crear("CAF-001", "Café americano", Catalogos.UnidadBienes, 6.7797m),
+            Producto.Crear("SAN-001", "Sándwich de pollo", Catalogos.UnidadBienes, 11.0169m),
+            Producto.Crear("SRV-001", "Servicio de catering por hora", Catalogos.UnidadServicios, 84.7458m));
+
+        db.Clientes.AddRange(
+            Cliente.Crear(TipoDocumentoIdentidad.Ruc, "20000000002", "CLIENTE DEMO E.I.R.L.", "AV. EJEMPLO 456, AREQUIPA"),
+            Cliente.Crear(TipoDocumentoIdentidad.Dni, "00000001", "CLIENTE DE PRUEBA", null),
+            Cliente.Crear(TipoDocumentoIdentidad.SinDocumento, "", "CLIENTES VARIOS", null));
+
+        await db.SaveChangesAsync(ct);
+    }
+}

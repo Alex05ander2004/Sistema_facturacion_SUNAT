@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Facturacion.Api/Facturacion.Api.csproj" />
+    <Project Path="src/Facturacion.Application/Facturacion.Application.csproj" />
+    <Project Path="src/Facturacion.Domain/Facturacion.Domain.csproj" />
+    <Project Path="src/Facturacion.Infrastructure/Facturacion.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Facturacion.UnitTests/Facturacion.UnitTests.csproj" />
+  </Folder>
+</Solution>

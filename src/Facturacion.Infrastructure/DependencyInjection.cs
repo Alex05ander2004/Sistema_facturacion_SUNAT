@@ -1,0 +1,53 @@
+using System.Security.Cryptography.X509Certificates;
+using Facturacion.Application;
+using Facturacion.Infrastructure.Firma;
+using Facturacion.Infrastructure.Persistencia;
+using Facturacion.Infrastructure.Ubl;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Facturacion.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddFacturacion(this IServiceCollection services, IConfiguration config)
+    {
+        var conexion = config.GetConnectionString("Facturacion")
+            ?? throw new InvalidOperationException("Falta la cadena de conexión 'Facturacion'.");
+
+        services.AddDbContext<FacturacionDbContext>(o => o.UseNpgsql(conexion));
+        services.AddScoped<IFacturacionDbContext>(sp => sp.GetRequiredService<FacturacionDbContext>());
+
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IReloj, RelojPeru>();
+        services.AddSingleton<IGeneradorXml, GeneradorXmlUbl>();
+        services.AddSingleton(sp => CargarCertificado(config, sp.GetRequiredService<ILogger<FirmadorXml>>()));
+        services.AddSingleton<IFirmadorXml, FirmadorXml>();
+        services.AddScoped<EmitirComprobante>();
+        return services;
+    }
+
+    private static X509Certificate2 CargarCertificado(IConfiguration config, ILogger logger)
+    {
+        var ruta = config["Certificado:Ruta"];
+        if (string.IsNullOrWhiteSpace(ruta))
+        {
+            logger.LogWarning(
+                "No se configuró Certificado:Ruta. Se usa un certificado autofirmado de prueba, válido solo para desarrollo.");
+            return FirmadorXml.CrearCertificadoDePrueba(DatosDemo.RucDemo);
+        }
+
+        return X509CertificateLoader.LoadPkcs12FromFile(ruta, config["Certificado:Clave"],
+            X509KeyStorageFlags.EphemeralKeySet);
+    }
+}
+
+/// <summary>SUNAT trabaja con la fecha de Perú (UTC−5), no con la del servidor.</summary>
+internal sealed class RelojPeru(TimeProvider tiempo) : IReloj
+{
+    private static readonly TimeZoneInfo ZonaPeru = TimeZoneInfo.FindSystemTimeZoneById("America/Lima");
+
+    public DateOnly Hoy => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(tiempo.GetUtcNow(), ZonaPeru).DateTime);
+}

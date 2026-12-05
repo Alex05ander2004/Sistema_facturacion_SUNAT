@@ -1,0 +1,47 @@
+using Facturacion.Api;
+using Facturacion.Infrastructure;
+using Facturacion.Infrastructure.Persistencia;
+using Microsoft.EntityFrameworkCore;
+using Scalar.AspNetCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddFacturacion(builder.Configuration);
+builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
+{
+    doc.Info.Title = "Facturación electrónica SUNAT";
+    doc.Info.Description = "Emisión de facturas y boletas con XML UBL 2.1 firmado. Datos de prueba ficticios.";
+    return Task.CompletedTask;
+}));
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ManejadorReglasDeNegocio>();
+builder.Services.AddHealthChecks().AddDbContextCheck<FacturacionDbContext>();
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+
+var app = builder.Build();
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
+app.MapOpenApi();
+app.MapScalarApiReference(o => o.WithTitle("Facturación electrónica"));
+app.MapGet("/", () => Results.Redirect("/scalar")).ExcludeFromDescription();
+app.MapHealthChecks("/health");
+
+app.MapCatalogos();
+app.MapComprobantes();
+
+if (app.Configuration.GetValue("BaseDeDatos:MigrarAlIniciar", false))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<FacturacionDbContext>();
+    await db.Database.MigrateAsync();
+    if (app.Configuration.GetValue("BaseDeDatos:SembrarDatosDemo", false))
+        await DatosDemo.SembrarAsync(db);
+}
+
+app.Run();
+
+// Necesario para las pruebas de integración con WebApplicationFactory.
+public partial class Program;

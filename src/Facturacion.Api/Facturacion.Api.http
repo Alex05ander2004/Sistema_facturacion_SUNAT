@@ -1,0 +1,36 @@
+@api = http://localhost:5176
+
+### Productos disponibles
+GET {{api}}/api/productos
+
+### Clientes
+GET {{api}}/api/clientes
+
+### Emitir una factura (cliente con RUC: id 1)
+POST {{api}}/api/comprobantes
+Content-Type: application/json
+
+{
+  "serie": "F001",
+  "clienteId": 1,
+  "items": [
+    { "productoId": 1, "cantidad": 2 },
+    { "productoId": 3, "cantidad": 1.5 }
+  ]
+}
+
+### Emitir una boleta sin documento (clientes varios: id 3)
+POST {{api}}/api/comprobantes
+Content-Type: application/json
+
+{
+  "serie": "B001",
+  "clienteId": 3,
+  "items": [{ "productoId": 2, "cantidad": 1 }]
+}
+
+### Comprobantes emitidos
+GET {{api}}/api/comprobantes
+
+### XML firmado del comprobante 1
+GET {{api}}/api/comprobantes/1/xml

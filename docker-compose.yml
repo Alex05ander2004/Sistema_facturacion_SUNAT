@@ -1,0 +1,33 @@
+# Base de datos local para desarrollo. Escucha solo en 127.0.0.1:5434
+# para no chocar con un PostgreSQL instalado en el 5432.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: facturacion
+      POSTGRES_USER: facturacion
+      POSTGRES_PASSWORD: facturacion_local
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U facturacion -d facturacion"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    profiles: ["completo"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Facturacion: "Host=db;Port=5432;Database=facturacion;Username=facturacion;Password=facturacion_local"
+      BaseDeDatos__MigrarAlIniciar: "true"
+      BaseDeDatos__SembrarDatosDemo: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  datos:

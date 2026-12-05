@@ -1,0 +1,98 @@
+using Facturacion.Application;
+using Facturacion.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace Facturacion.Infrastructure.Persistencia;
+
+public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> options)
+    : DbContext(options), IFacturacionDbContext
+{
+    public DbSet<Emisor> Emisores => Set<Emisor>();
+    public DbSet<Cliente> Clientes => Set<Cliente>();
+    public DbSet<Producto> Productos => Set<Producto>();
+    public DbSet<Serie> Series => Set<Serie>();
+    public DbSet<Comprobante> Comprobantes => Set<Comprobante>();
+
+    public async Task<T> ConSerieBloqueadaAsync<T>(
+        string codigoSerie, Func<Serie, Task<T>> operacion, CancellationToken ct = default)
+    {
+        await using var transaccion = await Database.BeginTransactionAsync(ct);
+
+        // FOR UPDATE bloquea la fila hasta el commit: las emisiones de la misma serie se ponen en fila.
+        var serie = await Series
+            .FromSql($"SELECT *, xmin FROM series WHERE \"Codigo\" = {codigoSerie} FOR UPDATE")
+            .SingleOrDefaultAsync(ct)
+            ?? throw new DomainException($"La serie {codigoSerie} no existe.");
+
+        var resultado = await operacion(serie);
+        await transaccion.CommitAsync(ct);
+        return resultado;
+    }
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<Emisor>(e =>
+        {
+            e.ToTable("emisores");
+            e.Property(x => x.Ruc).HasMaxLength(11).IsFixedLength();
+            e.Property(x => x.Ubigeo).HasMaxLength(6).IsFixedLength();
+        });
+
+        b.Entity<Cliente>(e =>
+        {
+            e.ToTable("clientes");
+            e.Property(x => x.NumeroDocumento).HasMaxLength(15);
+            e.Property(x => x.RazonSocial).HasMaxLength(200);
+            e.HasIndex(x => new { x.TipoDocumento, x.NumeroDocumento })
+                .IsUnique()
+                .HasFilter($"\"{nameof(Cliente.TipoDocumento)}\" <> {(int)TipoDocumentoIdentidad.SinDocumento}");
+        });
+
+        b.Entity<Producto>(e =>
+        {
+            e.ToTable("productos");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.UnidadMedida).HasMaxLength(3);
+            e.Property(x => x.ValorUnitario).HasPrecision(12, 4);
+            e.Ignore(x => x.PrecioUnitario);
+        });
+
+        b.Entity<Serie>(e =>
+        {
+            e.ToTable("series");
+            e.Property(x => x.Codigo).HasMaxLength(4).IsFixedLength();
+            e.HasIndex(x => x.Codigo).IsUnique();
+            // Mapea Version a la columna de sistema xmin: concurrencia optimista sin columna extra.
+            e.Property(x => x.Version).IsRowVersion();
+        });
+
+        b.Entity<Comprobante>(e =>
+        {
+            e.ToTable("comprobantes");
+            e.Property(x => x.Serie).HasMaxLength(4).IsFixedLength();
+            e.Property(x => x.Moneda).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ClienteNumeroDocumento).HasMaxLength(15);
+            e.Property(x => x.ClienteRazonSocial).HasMaxLength(200);
+            foreach (var monto in new[] { nameof(Comprobante.TotalGravado), nameof(Comprobante.TotalIgv), nameof(Comprobante.Total) })
+                e.Property(monto).HasPrecision(12, 2);
+            // Segunda defensa: aunque fallara el control de concurrencia, la base no acepta números repetidos.
+            e.HasIndex(x => new { x.Serie, x.Correlativo }).IsUnique();
+            e.Ignore(x => x.Numero);
+
+            e.OwnsMany(x => x.Lineas, l =>
+            {
+                l.ToTable("comprobante_lineas");
+                l.WithOwner().HasForeignKey("ComprobanteId");
+                l.HasKey(x => x.Id);
+                l.Property(x => x.Cantidad).HasPrecision(12, 4);
+                l.Property(x => x.ValorUnitario).HasPrecision(12, 4);
+                l.Property(x => x.PrecioUnitario).HasPrecision(12, 2);
+                l.Property(x => x.ValorVenta).HasPrecision(12, 2);
+                l.Property(x => x.Igv).HasPrecision(12, 2);
+            });
+            e.Navigation(x => x.Lineas).HasField("_lineas");
+        });
+    }
+}
