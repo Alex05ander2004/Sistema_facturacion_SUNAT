@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 3 del backend completas**. Emisión, firma, envío al servicio beta de SUNAT y PDF funcionan. Falta la interfaz web (ver [Hoja de ruta](#hoja-de-ruta)).
+> Estado: **etapas 1 a 4 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF e interfaz web. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -24,6 +24,7 @@ src/
   Facturacion.Application     Casos de uso EmitirComprobante y EnviarComprobante, y las interfaces que necesitan
   Facturacion.Infrastructure  EF Core + PostgreSQL, generador UBL 2.1, firma digital, cliente SOAP de SUNAT, envío automático y PDF
   Facturacion.Api             Endpoints HTTP (Minimal APIs), OpenAPI y Scalar
+web/                          Interfaz web en Next.js
 tests/
   Facturacion.UnitTests       Reglas, montos, importe en letras, XML, firma, respuestas de SUNAT, QR y PDF
 ```
@@ -55,7 +56,16 @@ docker compose up -d db
 dotnet run --project src/Facturacion.Api --launch-profile http
 ```
 
-Abre <http://localhost:5176>: es la documentación interactiva (Scalar), desde donde puedes probar cada endpoint. Al arrancar en desarrollo se aplican las migraciones y se cargan datos de prueba ficticios: una empresa emisora, dos series, tres productos y tres clientes.
+Para la interfaz web, en otra terminal:
+
+```powershell
+npm --prefix web install
+```
+```powershell
+npm --prefix web run dev
+```
+
+La web queda en <http://localhost:3000>. La API sola, en <http://localhost:5176>: es la documentación interactiva (Scalar), desde donde puedes probar cada endpoint. Al arrancar en desarrollo se aplican las migraciones y se cargan datos de prueba ficticios: una empresa emisora, dos series, tres productos y tres clientes.
 
 En desarrollo los comprobantes van al **servicio beta de SUNAT** con el usuario `20000000001MODDATOS` y la clave `moddatos`. Cada 30 segundos un proceso en segundo plano envía los pendientes; para no esperar, usa `POST /api/comprobantes/{id}/enviar`.
 
@@ -72,7 +82,7 @@ En desarrollo los comprobantes van al **servicio beta de SUNAT** con el usuario 
 
 El archivo [`Facturacion.Api.http`](src/Facturacion.Api/Facturacion.Api.http) tiene ejemplos listos para Visual Studio o VS Code.
 
-Para levantar la API también en Docker:
+Para levantar todo en Docker (base de datos, API en el puerto 8080 y web en el 3000):
 
 ```powershell
 docker compose --profile completo up --build
@@ -114,7 +124,8 @@ POST /api/comprobantes
 - [x] **Etapa 1: emisión.** Dominio, cálculo de IGV, correlativos concurrentes, XML UBL 2.1, firma digital, API, pruebas, Docker y CI.
 - [x] **Etapa 2: SUNAT.** ZIP, envío por `sendBill`, lectura del CDR, estados Aceptado / Rechazado / Error y reintentos en segundo plano. Probado contra el servicio beta.
 - [x] **Etapa 3: representación impresa.** PDF A4 con código QR y valor resumen.
-- [ ] **Etapa 4: interfaz web** en Next.js para emitir, consultar y descargar comprobantes.
+- [x] **Etapa 4: interfaz web.** Next.js 16: lista con filtro por estado, emisión con totales en vivo, detalle con respuesta de SUNAT y envío manual, descarga de PDF, XML y CDR, clientes y productos.
+- [ ] **Siguiente:** inicio de sesión (hoy ni la API ni la web tienen autenticación: úsalas solo en una red de confianza), pruebas de integración y consulta de CDR.
 
 Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de crédito y débito, la comunicación de baja, otras monedas y la consulta de CDR (`getStatusCdr`) para recuperar la respuesta de un envío cuya conexión se cortó.
 
@@ -129,4 +140,4 @@ Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por aho
 
 ## Tecnologías
 
-.NET 10 · ASP.NET Core Minimal APIs · Entity Framework Core · PostgreSQL · System.Security.Cryptography.Xml · QuestPDF · QRCoder · xUnit · Docker · GitHub Actions
+.NET 10 · ASP.NET Core Minimal APIs · Entity Framework Core · PostgreSQL · System.Security.Cryptography.Xml · QuestPDF · QRCoder · xUnit · Next.js 16 · React 19 · Tailwind CSS 4 · Docker · GitHub Actions

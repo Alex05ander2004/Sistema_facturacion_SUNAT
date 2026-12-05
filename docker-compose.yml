@@ -28,6 +28,22 @@ services:
       BaseDeDatos__SembrarDatosDemo: "true"
     ports:
       - "127.0.0.1:8080:8080"
+    healthcheck:
+      # La imagen de ASP.NET no trae curl: basta con que el puerto acepte conexiones.
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8080'"]
+      interval: 5s
+      retries: 20
+
+  web:
+    build: ./web
+    profiles: ["completo"]
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_URL: "http://api:8080"
+    ports:
+      - "127.0.0.1:3000:3000"
 
 volumes:
   datos:
