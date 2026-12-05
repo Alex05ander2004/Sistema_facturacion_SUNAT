@@ -26,7 +26,7 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota">, 
     }),
     api.series(),
   ]);
-  if (c.tipo === "NotaCredito") notFound();
+  if (c.tipo !== "Factura" && c.tipo !== "Boleta") notFound();
 
   // La nota va en la primera serie de notas con la misma letra: FC01 para facturas, BC01 para boletas.
   const serie = series.find((s) => s.tipo === "NotaCredito" && s.codigo[0] === c.numero[0]);

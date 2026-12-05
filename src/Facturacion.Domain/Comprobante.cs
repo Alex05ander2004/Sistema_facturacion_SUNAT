@@ -15,6 +15,7 @@ public sealed class ComprobanteLinea
     /// <summary>Cantidad × valor unitario, sin IGV.</summary>
     public decimal ValorVenta { get; private set; }
     public decimal Igv { get; private set; }
+    public Afectacion Afectacion { get; private set; } = Afectacion.Gravado;
     /// <summary>En una nota de crédito: la línea del comprobante original que se acredita.</summary>
     public int? OrdenOriginal { get; private set; }
 
@@ -47,8 +48,46 @@ public sealed class ComprobanteLinea
             PrecioUnitario = original.PrecioUnitario,
             ValorVenta = valorVenta,
             Igv = igv,
+            Afectacion = original.Afectacion,
         };
     }
+
+    /// <summary>Línea libre de nota de débito: un concepto (intereses, mayor valor...) con su afectación al IGV.</summary>
+    internal static ComprobanteLinea Concepto(
+        int orden, string descripcion, decimal cantidad, decimal valorUnitario, Afectacion afectacion)
+    {
+        descripcion = descripcion?.Trim() ?? "";
+        if (descripcion.Length == 0)
+            throw new DomainException($"Describe el concepto {orden}.");
+        if (descripcion.Length > LargoMaximoDescripcion)
+            throw new DomainException($"La descripción del concepto {orden} admite hasta {LargoMaximoDescripcion} caracteres.");
+        if (cantidad <= 0)
+            throw new DomainException($"La cantidad del concepto {orden} debe ser mayor que cero.");
+        if (valorUnitario <= 0)
+            throw new DomainException($"El importe del concepto {orden} debe ser mayor que cero.");
+        if (decimal.Round(valorUnitario, 4) != valorUnitario)
+            throw new DomainException($"El importe del concepto {orden} admite hasta 4 decimales.");
+        if (!Enum.IsDefined(afectacion))
+            throw new DomainException($"Indica si el concepto {orden} es gravado o inafecto.");
+
+        var gravado = afectacion == Afectacion.Gravado;
+        var valorVenta = Montos.Redondear(cantidad * valorUnitario);
+        return new ComprobanteLinea
+        {
+            Orden = orden,
+            CodigoProducto = "",
+            Descripcion = descripcion,
+            UnidadMedida = Catalogos.UnidadServicios,
+            Cantidad = cantidad,
+            ValorUnitario = valorUnitario,
+            PrecioUnitario = gravado ? Montos.Redondear(valorUnitario * (1 + Montos.TasaIgv)) : Montos.Redondear(valorUnitario),
+            ValorVenta = valorVenta,
+            Igv = gravado ? Montos.Redondear(valorVenta * Montos.TasaIgv) : 0m,
+            Afectacion = afectacion,
+        };
+    }
+
+    public const int LargoMaximoDescripcion = 250;
 
     internal static ComprobanteLinea Crear(int orden, Producto producto, decimal cantidad)
     {
@@ -82,7 +121,7 @@ public readonly record struct Acreditado(decimal Cantidad, decimal ValorVenta, d
 }
 
 /// <summary>
-/// Factura, boleta o nota de crédito. Guarda una copia de los datos del cliente y de los productos
+/// Factura, boleta, nota de crédito o nota de débito. Guarda una copia de los datos del cliente y de los productos
 /// tal como estaban al emitir: un comprobante emitido no cambia aunque luego
 /// se edite el cliente o el precio del producto.
 /// </summary>
@@ -104,6 +143,8 @@ public sealed class Comprobante
     public string? ClienteDireccion { get; private set; }
 
     public decimal TotalGravado { get; private set; }
+    /// <summary>Valor de las líneas inafectas (sin IGV). Solo las notas de débito las tienen por ahora.</summary>
+    public decimal TotalInafecto { get; private set; }
     public decimal TotalIgv { get; private set; }
     public decimal Total { get; private set; }
 
@@ -125,12 +166,13 @@ public sealed class Comprobante
     public DateTimeOffset? ProximoIntento { get; private set; }
     public DateTimeOffset? FechaRespuestaSunat { get; private set; }
 
-    // Solo en notas de crédito: el comprobante que modifican y por qué.
+    // Solo en notas de crédito y débito: el comprobante que modifican y por qué.
     public int? ReferenciaId { get; private set; }
     public TipoComprobante? ReferenciaTipo { get; private set; }
     public string? ReferenciaNumero { get; private set; }
     public DateOnly? ReferenciaFecha { get; private set; }
     public MotivoNotaCredito? MotivoNota { get; private set; }
+    public MotivoNotaDebito? MotivoDebito { get; private set; }
     /// <summary>Explicación del motivo, con palabras del emisor. Va en el XML y en el PDF.</summary>
     public string? SustentoNota { get; private set; }
 
@@ -155,8 +197,8 @@ public sealed class Comprobante
     {
         if (items.Count == 0)
             throw new DomainException("El comprobante debe tener al menos un producto.");
-        if (serie.Tipo == TipoComprobante.NotaCredito)
-            throw new DomainException("Una nota de crédito se emite desde el comprobante que modifica.");
+        if (serie.Tipo is TipoComprobante.NotaCredito or TipoComprobante.NotaDebito)
+            throw new DomainException("Una nota de crédito o débito se emite desde el comprobante que modifica.");
 
         if (serie.Tipo == TipoComprobante.Factura && cliente.TipoDocumento != TipoDocumentoIdentidad.Ruc)
             throw new DomainException("Una factura solo puede emitirse a un cliente con RUC.");
@@ -205,30 +247,17 @@ public sealed class Comprobante
         DateOnly fechaEmision,
         IReadOnlyCollection<(int Orden, decimal Cantidad)> items)
     {
-        if (original.Tipo is not (TipoComprobante.Factura or TipoComprobante.Boleta))
-            throw new DomainException("Una nota de crédito solo modifica facturas o boletas.");
-        if (serie.Tipo != TipoComprobante.NotaCredito)
-            throw new DomainException($"La serie {serie.Codigo} no es de notas de crédito.");
-        // SUNAT exige que la serie de la nota empiece con la misma letra que la del comprobante: F con F, B con B.
-        if (serie.Codigo[0] != original.Serie[0])
-            throw new DomainException(
-                $"La nota de {original.Numero} debe ir en una serie que empiece con {original.Serie[0]}, no en {serie.Codigo}.");
-        if (original.Estado != EstadoSunat.Aceptado)
-            throw new DomainException(
-                $"Solo se emite una nota de crédito sobre un comprobante aceptado por SUNAT; {original.Numero} está {original.Estado}.");
+        ValidarNota(serie, original, TipoComprobante.NotaCredito, fechaEmision);
         if (!Enum.IsDefined(motivo))
             throw new DomainException("El motivo de la nota de crédito no es válido.");
         if (motivo == MotivoNotaCredito.AnulacionErrorRuc && original.Tipo != TipoComprobante.Factura)
             throw new DomainException("La anulación por error en el RUC solo aplica a facturas.");
-        sustento = sustento?.Trim() ?? "";
-        if (sustento.Length == 0)
-            throw new DomainException("Explica el motivo de la nota de crédito.");
-        if (sustento.Length > LargoMaximoSustento)
-            throw new DomainException($"El sustento admite hasta {LargoMaximoSustento} caracteres.");
-        if (fechaEmision < original.FechaEmision)
-            throw new DomainException("La nota no puede tener fecha anterior al comprobante que modifica.");
+        sustento = ValidarSustento(sustento, "nota de crédito");
 
-        var vigentes = notasPrevias.Where(n => n.Estado != EstadoSunat.Rechazado && n.ReferenciaId == original.Id).ToList();
+        // Solo restan las notas de crédito: una nota de débito agrega conceptos, no cambia lo vendido.
+        var vigentes = notasPrevias
+            .Where(n => n.Tipo == TipoComprobante.NotaCredito && n.Estado != EstadoSunat.Rechazado && n.ReferenciaId == original.Id)
+            .ToList();
         var acreditado = vigentes.SelectMany(n => n.Lineas)
             .GroupBy(l => l.OrdenOriginal ?? 0)
             .ToDictionary(g => g.Key, g => Acreditado.Sumar(g));
@@ -289,12 +318,89 @@ public sealed class Comprobante
         return nota;
     }
 
+    /// <summary>
+    /// Emite una nota de débito sobre un comprobante aceptado por SUNAT: cobra conceptos nuevos
+    /// (intereses por mora, un mayor valor, penalidades u otros) que se suman a lo ya facturado.
+    /// Cada concepto indica si lleva IGV; el sistema no lo decide por el emisor.
+    /// </summary>
+    public static Comprobante EmitirNotaDebito(
+        Serie serie,
+        Comprobante original,
+        MotivoNotaDebito motivo,
+        string sustento,
+        DateOnly fechaEmision,
+        IReadOnlyCollection<(string Descripcion, decimal Cantidad, decimal ValorUnitario, Afectacion Afectacion)> conceptos)
+    {
+        ValidarNota(serie, original, TipoComprobante.NotaDebito, fechaEmision);
+        if (!Enum.IsDefined(motivo))
+            throw new DomainException("El motivo de la nota de débito no es válido.");
+        sustento = ValidarSustento(sustento, "nota de débito");
+        if (conceptos.Count == 0)
+            throw new DomainException("Agrega al menos un concepto a cobrar.");
+
+        var nota = new Comprobante
+        {
+            Tipo = TipoComprobante.NotaDebito,
+            Serie = serie.Codigo,
+            FechaEmision = fechaEmision,
+            Moneda = original.Moneda,
+            ClienteTipoDocumento = original.ClienteTipoDocumento,
+            ClienteNumeroDocumento = original.ClienteNumeroDocumento,
+            ClienteRazonSocial = original.ClienteRazonSocial,
+            ClienteDireccion = original.ClienteDireccion,
+            ReferenciaId = original.Id,
+            ReferenciaTipo = original.Tipo,
+            ReferenciaNumero = original.Numero,
+            ReferenciaFecha = original.FechaEmision,
+            MotivoDebito = motivo,
+            SustentoNota = sustento,
+        };
+
+        var orden = 1;
+        foreach (var (descripcion, cantidad, valorUnitario, afectacion) in conceptos)
+            nota._lineas.Add(ComprobanteLinea.Concepto(orden++, descripcion, cantidad, valorUnitario, afectacion));
+
+        nota.SumarTotales();
+        nota.Correlativo = serie.SiguienteCorrelativo();
+        return nota;
+    }
+
+    /// <summary>Reglas comunes a las notas de crédito y débito.</summary>
+    private static void ValidarNota(Serie serie, Comprobante original, TipoComprobante tipoNota, DateOnly fechaEmision)
+    {
+        var nombre = tipoNota == TipoComprobante.NotaCredito ? "nota de crédito" : "nota de débito";
+        if (original.Tipo is not (TipoComprobante.Factura or TipoComprobante.Boleta))
+            throw new DomainException($"Una {nombre} solo modifica facturas o boletas.");
+        if (serie.Tipo != tipoNota)
+            throw new DomainException($"La serie {serie.Codigo} no es de notas de {(tipoNota == TipoComprobante.NotaCredito ? "crédito" : "débito")}.");
+        // SUNAT exige que la serie de la nota empiece con la misma letra que la del comprobante: F con F, B con B.
+        if (serie.Codigo[0] != original.Serie[0])
+            throw new DomainException(
+                $"La nota de {original.Numero} debe ir en una serie que empiece con {original.Serie[0]}, no en {serie.Codigo}.");
+        if (original.Estado != EstadoSunat.Aceptado)
+            throw new DomainException(
+                $"Solo se emite una {nombre} sobre un comprobante aceptado por SUNAT; {original.Numero} está {original.Estado}.");
+        if (fechaEmision < original.FechaEmision)
+            throw new DomainException("La nota no puede tener fecha anterior al comprobante que modifica.");
+    }
+
+    private static string ValidarSustento(string? sustento, string nombre)
+    {
+        sustento = sustento?.Trim() ?? "";
+        if (sustento.Length == 0)
+            throw new DomainException($"Explica el motivo de la {nombre}.");
+        if (sustento.Length > LargoMaximoSustento)
+            throw new DomainException($"El sustento admite hasta {LargoMaximoSustento} caracteres.");
+        return sustento;
+    }
+
     /// <summary>Los totales se suman desde las líneas ya redondeadas, como valida SUNAT.</summary>
     private void SumarTotales()
     {
-        TotalGravado = _lineas.Sum(l => l.ValorVenta);
+        TotalGravado = _lineas.Where(l => l.Afectacion == Afectacion.Gravado).Sum(l => l.ValorVenta);
+        TotalInafecto = _lineas.Where(l => l.Afectacion == Afectacion.Inafecto).Sum(l => l.ValorVenta);
         TotalIgv = _lineas.Sum(l => l.Igv);
-        Total = TotalGravado + TotalIgv;
+        Total = TotalGravado + TotalInafecto + TotalIgv;
     }
 
     public void RegistrarFirma(string xmlFirmado, string hash)

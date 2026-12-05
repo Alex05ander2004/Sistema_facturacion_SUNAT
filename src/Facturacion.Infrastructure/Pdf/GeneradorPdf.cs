@@ -10,7 +10,7 @@ using QuestPDF.Infrastructure;
 namespace Facturacion.Infrastructure.Pdf;
 
 /// <summary>
-/// Representación impresa de la factura, boleta o nota de crédito en A4: datos del emisor, recuadro con RUC
+/// Representación impresa de la factura, boleta o nota de crédito o débito en A4: datos del emisor, recuadro con RUC
 /// y número, cliente, detalle, totales, importe en letras, código QR y valor resumen (hash).
 /// Todo sale del comprobante guardado, no de los catálogos actuales: el PDF de un
 /// comprobante viejo es igual aunque luego cambien precios o clientes.
@@ -46,7 +46,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
             {
                 col.Spacing(12);
                 col.Item().Element(x => DatosCliente(x, c));
-                if (c.Tipo == TipoComprobante.NotaCredito)
+                if (c.Tipo is TipoComprobante.NotaCredito or TipoComprobante.NotaDebito)
                     col.Item().Element(x => DocumentoModificado(x, c));
                 col.Item().Element(x => Detalle(x, c));
                 col.Item().Element(x => Totales(x, c));
@@ -104,7 +104,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
             });
         });
 
-    /// <summary>En una nota de crédito: el comprobante que modifica, el motivo (catálogo 09) y su sustento.</summary>
+    /// <summary>En una nota: el comprobante que modifica, el motivo (catálogo 09 o 10) y su sustento.</summary>
     private static void DocumentoModificado(IContainer x, Comprobante c) =>
         x.Border(1).BorderColor(ColorBorde).Background(ColorFondo).Padding(8).Column(col =>
         {
@@ -114,6 +114,8 @@ public sealed class GeneradorPdf : IGeneradorPdf
             Campo(col, "Documento que modifica", $"{tipo} {c.ReferenciaNumero} del {fecha}");
             if (c.MotivoNota is { } motivo)
                 Campo(col, "Motivo", $"{motivo.Codigo()} - {motivo.Descripcion()}");
+            if (c.MotivoDebito is { } debito)
+                Campo(col, "Motivo", $"{debito.Codigo()} - {debito.Descripcion()}");
             if (!string.IsNullOrWhiteSpace(c.SustentoNota))
                 Campo(col, "Sustento", c.SustentoNota);
         });
@@ -159,7 +161,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
             Celda().AlignRight().Text(l.Cantidad.ToString("0.####", Inv));
             Celda().Text(Unidad(l.UnidadMedida));
             Celda().Text(l.CodigoProducto);
-            Celda().Text(l.Descripcion);
+            Celda().Text(l.Afectacion == Afectacion.Inafecto ? $"{l.Descripcion} (inafecto)" : l.Descripcion);
             Celda().AlignRight().Text(l.ValorUnitario.ToString("#,##0.00##", Inv));
             Celda().AlignRight().Text(Monto(l.PrecioUnitario));
             Celda().AlignRight().Text(Monto(l.ValorVenta));
@@ -188,6 +190,8 @@ public sealed class GeneradorPdf : IGeneradorPdf
             }
 
             Linea("Op. gravada", c.TotalGravado);
+            if (c.TotalInafecto > 0)
+                Linea("Op. inafecta", c.TotalInafecto);
             Linea($"IGV ({Montos.TasaIgv * 100:0}%)", c.TotalIgv);
             Linea("Importe total", c.Total, total: true);
         });
@@ -231,6 +235,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
         TipoComprobante.Factura => "Factura electrónica",
         TipoComprobante.Boleta => "Boleta de venta electrónica",
         TipoComprobante.NotaCredito => "Nota de crédito electrónica",
+        TipoComprobante.NotaDebito => "Nota de débito electrónica",
         _ => tipo.ToString(),
     };
 

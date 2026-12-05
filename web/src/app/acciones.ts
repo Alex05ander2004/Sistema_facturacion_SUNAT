@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { api, ErrorApi, type MotivoNota, type TipoDocumento } from "@/lib/api";
+import { type Afectacion, api, ErrorApi, type MotivoDebito, type MotivoNota, type TipoDocumento } from "@/lib/api";
 import { borrarSesion, guardarSesion } from "@/lib/sesion";
 import { destinoSeguro, type Rol } from "@/lib/token";
 
@@ -143,6 +143,27 @@ export async function emitirNotaCredito(solicitud: SolicitudNota): Promise<Resul
       items: solicitud.motivo === "DevolucionPorItem" ? solicitud.items : undefined,
     });
     id = n.id;
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+
+  if (solicitud.enviarAhora) await api.enviar(id).catch(() => undefined);
+  redirect(`/comprobantes/${id}`);
+}
+
+export interface SolicitudNotaDebito {
+  comprobanteId: number;
+  motivo: MotivoDebito;
+  sustento: string;
+  conceptos: { descripcion: string; cantidad: number; valorUnitario: number; afectacion: Afectacion }[];
+  enviarAhora: boolean;
+}
+
+export async function emitirNotaDebito(solicitud: SolicitudNotaDebito): Promise<Resultado> {
+  let id: number;
+  try {
+    const { motivo: m, sustento, conceptos } = solicitud;
+    id = (await api.emitirNotaDebito(solicitud.comprobanteId, { motivo: m, sustento, conceptos })).id;
   } catch (e) {
     return { error: motivo(e) };
   }

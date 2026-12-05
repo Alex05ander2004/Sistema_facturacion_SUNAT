@@ -6,6 +6,27 @@ public enum TipoComprobante
     Factura = 1,
     Boleta = 3,
     NotaCredito = 7,
+    NotaDebito = 8,
+}
+
+/// <summary>
+/// Catálogo 10 de SUNAT: motivo de la nota de débito. Quedan fuera los ajustes de exportación
+/// y los del IVAP, que el sistema no maneja.
+/// </summary>
+public enum MotivoNotaDebito
+{
+    InteresesMora = 1,
+    AumentoValor = 2,
+    OtrosConceptos = 3,
+}
+
+/// <summary>Catálogo 07 de SUNAT: afectación al IGV de cada línea (solo las que maneja el sistema).</summary>
+public enum Afectacion
+{
+    /// <summary>Gravado, operación onerosa: lleva IGV.</summary>
+    Gravado = 10,
+    /// <summary>Inafecto, operación onerosa: no lleva IGV.</summary>
+    Inafecto = 30,
 }
 
 /// <summary>
@@ -57,6 +78,25 @@ public static class Catalogos
         MotivoNotaCredito.DevolucionTotal => "Devolución total",
         MotivoNotaCredito.DevolucionPorItem => "Devolución por ítem",
         _ => motivo.ToString(),
+    };
+
+    public static string Codigo(this MotivoNotaDebito motivo) => ((int)motivo).ToString("00");
+
+    public static string Descripcion(this MotivoNotaDebito motivo) => motivo switch
+    {
+        MotivoNotaDebito.InteresesMora => "Intereses por mora",
+        MotivoNotaDebito.AumentoValor => "Aumento en el valor",
+        MotivoNotaDebito.OtrosConceptos => "Penalidades / otros conceptos",
+        _ => motivo.ToString(),
+    };
+
+    public static string Codigo(this Afectacion afectacion) => ((int)afectacion).ToString();
+
+    /// <summary>Catálogo 05: tributo que corresponde a cada afectación (código, nombre, código internacional).</summary>
+    public static (string Id, string Nombre, string TipoInternacional) Tributo(this Afectacion afectacion) => afectacion switch
+    {
+        Afectacion.Inafecto => ("9998", "INA", "FRE"),
+        _ => (TributoIgv, "IGV", "VAT"),
     };
 
     /// <summary>Los motivos que acreditan el comprobante completo (todas sus líneas, cantidad total).</summary>

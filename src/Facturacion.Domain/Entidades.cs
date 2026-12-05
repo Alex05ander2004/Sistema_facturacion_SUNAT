@@ -112,11 +112,13 @@ public sealed partial class Serie
     public static Serie Crear(TipoComprobante tipo, string codigo)
     {
         codigo = codigo.Trim().ToUpperInvariant();
-        // Una nota lleva la letra del comprobante que modifica: FC01 para facturas, BC01 para boletas.
-        if (tipo == TipoComprobante.NotaCredito)
+        // Una nota lleva la letra del comprobante que modifica: FC01 o FD01 para facturas, BC01 o BD01 para boletas.
+        if (tipo is TipoComprobante.NotaCredito or TipoComprobante.NotaDebito)
         {
             if (!SerieRegex().IsMatch(codigo))
-                throw new DomainException("La serie de una nota de crédito debe tener el formato FC01 (facturas) o BC01 (boletas).");
+                throw new DomainException(tipo == TipoComprobante.NotaCredito
+                    ? "La serie de una nota de crédito debe tener el formato FC01 (facturas) o BC01 (boletas)."
+                    : "La serie de una nota de débito debe tener el formato FD01 (facturas) o BD01 (boletas).");
             return new Serie { Tipo = tipo, Codigo = codigo };
         }
 

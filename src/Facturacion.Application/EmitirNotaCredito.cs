@@ -26,16 +26,7 @@ public sealed class EmitirNotaCredito(
 {
     public async Task<Comprobante> EjecutarAsync(int comprobanteId, EmitirNotaCreditoSolicitud solicitud, CancellationToken ct = default)
     {
-        var codigoSerie = solicitud.Serie?.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(codigoSerie))
-        {
-            var serieOriginal = await db.Comprobantes.Where(c => c.Id == comprobanteId).Select(c => c.Serie).SingleOrDefaultAsync(ct)
-                ?? throw new DomainException($"El comprobante {comprobanteId} no existe.");
-            codigoSerie = await db.Series
-                .Where(s => s.Tipo == TipoComprobante.NotaCredito && s.Codigo.StartsWith(serieOriginal.Substring(0, 1)))
-                .OrderBy(s => s.Codigo).Select(s => s.Codigo).FirstOrDefaultAsync(ct)
-                ?? throw new DomainException($"No hay una serie de notas de crédito para {serieOriginal}.");
-        }
+        var codigoSerie = await SeriesDeNotas.ResolverAsync(db, comprobanteId, TipoComprobante.NotaCredito, solicitud.Serie, ct);
 
         return await db.ConSerieBloqueadaAsync(codigoSerie, serie => EmitirAsync(serie, comprobanteId, solicitud, ct), ct);
     }

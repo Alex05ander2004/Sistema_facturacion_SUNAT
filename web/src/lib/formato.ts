@@ -47,6 +47,7 @@ export const TIPOS_COMPROBANTE = {
   Factura: { corto: "Factura", largo: "Factura electrónica" },
   Boleta: { corto: "Boleta", largo: "Boleta de venta electrónica" },
   NotaCredito: { corto: "Nota de crédito", largo: "Nota de crédito electrónica" },
+  NotaDebito: { corto: "Nota de débito", largo: "Nota de débito electrónica" },
 } as const;
 
 /** Motivos del catálogo 09 que emite el sistema, con su código SUNAT. */
@@ -74,6 +75,28 @@ export const MOTIVOS_NOTA = {
     nombre: "Devolución por ítem",
     ayuda: "El cliente devolvió parte: eliges qué y cuánto.",
     total: false,
+  },
+} as const;
+
+/** Motivos del catálogo 10 que emite el sistema. `afectacion` es la sugerida al agregar un concepto. */
+export const MOTIVOS_DEBITO = {
+  InteresesMora: {
+    codigo: "01",
+    nombre: "Intereses por mora",
+    ayuda: "El cliente pagó tarde y el contrato fija intereses.",
+    afectacion: null,
+  },
+  AumentoValor: {
+    codigo: "02",
+    nombre: "Aumento en el valor",
+    ayuda: "El precio pactado resultó mayor al facturado.",
+    afectacion: "Gravado",
+  },
+  OtrosConceptos: {
+    codigo: "03",
+    nombre: "Penalidades / otros conceptos",
+    ayuda: "Otro cargo que se suma a la operación original.",
+    afectacion: null,
   },
 } as const;
 

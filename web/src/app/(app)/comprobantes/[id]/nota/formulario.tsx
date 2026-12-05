@@ -13,7 +13,8 @@ const numero = (texto: string) => Number(texto.replace(",", "."));
 
 export function FormularioNota({ comprobante: c, serie }: { comprobante: ComprobanteDetalle; serie: Serie }) {
   const idBase = useId();
-  const tieneNotas = c.notas.some((n) => n.estado !== "Rechazado");
+  // Solo las notas de crédito restan; una de débito no cambia lo vendido.
+  const tieneNotas = c.notas.some((n) => n.tipo === "NotaCredito" && n.estado !== "Rechazado");
   const motivos = (Object.keys(MOTIVOS_NOTA) as MotivoNota[]).filter(
     (m) => m !== "AnulacionErrorRuc" || c.tipo === "Factura",
   );

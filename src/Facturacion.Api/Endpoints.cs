@@ -21,26 +21,30 @@ public sealed record ComprobanteResumen(
 public sealed record LineaDetalle(
     int Orden, string Codigo, string Descripcion, string UnidadMedida, decimal Cantidad,
     decimal ValorUnitario, decimal PrecioUnitario, decimal ValorVenta, decimal Igv,
-    decimal Acreditado, decimal ValorAcreditado, decimal IgvAcreditado);
+    decimal Acreditado, decimal ValorAcreditado, decimal IgvAcreditado, Afectacion Afectacion);
 
-/// <summary>Datos propios de una nota de crédito: qué comprobante modifica y por qué.</summary>
+/// <summary>Datos propios de una nota de crédito o débito: qué comprobante modifica y por qué.</summary>
+/// <param name="Motivo">Nombre del motivo (AnulacionOperacion, InteresesMora...).</param>
+/// <param name="MotivoCodigo">Código SUNAT: catálogo 09 en crédito, 10 en débito.</param>
 public sealed record DatosNota(
     int ReferenciaId, TipoComprobante ReferenciaTipo, string ReferenciaNumero, DateOnly ReferenciaFecha,
-    MotivoNotaCredito Motivo, string MotivoDescripcion, string Sustento);
+    string Motivo, string MotivoCodigo, string MotivoDescripcion, string Sustento);
 
-/// <summary>Nota de crédito emitida sobre el comprobante que se está viendo.</summary>
-public sealed record NotaVinculada(int Id, string Numero, DateOnly FechaEmision, MotivoNotaCredito Motivo, decimal Total, EstadoSunat Estado);
+/// <summary>Nota de crédito o débito emitida sobre el comprobante que se está viendo.</summary>
+public sealed record NotaVinculada(
+    int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision, string Motivo, string MotivoDescripcion,
+    decimal Total, EstadoSunat Estado);
 
 public sealed record ComprobanteDetalle(
     int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision, string Moneda,
     TipoDocumentoIdentidad ClienteTipoDocumento, string ClienteNumeroDocumento, string ClienteRazonSocial,
-    decimal TotalGravado, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
+    decimal TotalGravado, decimal TotalInafecto, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas)
 {
-    /// <summary>Detalle con las notas de crédito del comprobante, leídas de la base.</summary>
+    /// <summary>Detalle con las notas de crédito y débito del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
     {
-        var notas = c.Tipo == TipoComprobante.NotaCredito
+        var notas = c.Tipo is TipoComprobante.NotaCredito or TipoComprobante.NotaDebito
             ? []
             : await db.Comprobantes.AsNoTracking().Where(n => n.ReferenciaId == c.Id).OrderBy(n => n.Id).ToListAsync(ct);
         return Desde(c, notas);
@@ -48,7 +52,7 @@ public sealed record ComprobanteDetalle(
 
     public static ComprobanteDetalle Desde(Comprobante c, IReadOnlyCollection<Comprobante> notas)
     {
-        var acreditado = notas.Where(n => n.Estado != EstadoSunat.Rechazado)
+        var acreditado = notas.Where(n => n.Tipo == TipoComprobante.NotaCredito && n.Estado != EstadoSunat.Rechazado)
             .SelectMany(n => n.Lineas)
             .GroupBy(l => l.OrdenOriginal ?? 0)
             .ToDictionary(g => g.Key, g => Acreditado.Sumar(g));
@@ -58,7 +62,7 @@ public sealed record ComprobanteDetalle(
     private static ComprobanteDetalle Desde(Comprobante c, IReadOnlyCollection<Comprobante> notas, Dictionary<int, Acreditado> acreditado) => new(
         c.Id, c.Tipo, c.Numero, c.FechaEmision, c.Moneda,
         c.ClienteTipoDocumento, c.ClienteNumeroDocumento, c.ClienteRazonSocial,
-        c.TotalGravado, c.TotalIgv, c.Total, c.Estado, c.HashFirma,
+        c.TotalGravado, c.TotalInafecto, c.TotalIgv, c.Total, c.Estado, c.HashFirma,
         new RespuestaSunat(c.CodigoRespuestaSunat, c.DescripcionRespuestaSunat,
             c.ObservacionesSunat?.Split('\n') ?? [], c.Cdr is not null,
             c.IntentosEnvio, c.ProximoIntento, c.FechaRespuestaSunat),
@@ -67,12 +71,21 @@ public sealed record ComprobanteDetalle(
             l.ValorUnitario, l.PrecioUnitario, l.ValorVenta, l.Igv,
             acreditado.GetValueOrDefault(l.Orden).Cantidad,
             acreditado.GetValueOrDefault(l.Orden).ValorVenta,
-            acreditado.GetValueOrDefault(l.Orden).Igv)).ToList(),
-        c is { ReferenciaId: { } refId, ReferenciaTipo: { } refTipo, ReferenciaNumero: { } refNumero,
-               ReferenciaFecha: { } refFecha, MotivoNota: { } motivo }
-            ? new DatosNota(refId, refTipo, refNumero, refFecha, motivo, motivo.Descripcion(), c.SustentoNota ?? "")
+            acreditado.GetValueOrDefault(l.Orden).Igv,
+            l.Afectacion)).ToList(),
+        c is { ReferenciaId: { } refId, ReferenciaTipo: { } refTipo, ReferenciaNumero: { } refNumero, ReferenciaFecha: { } refFecha }
+            && Motivo(c) is { } m
+            ? new DatosNota(refId, refTipo, refNumero, refFecha, m.Nombre, m.Codigo, m.Descripcion, c.SustentoNota ?? "")
             : null,
-        notas.Select(n => new NotaVinculada(n.Id, n.Numero, n.FechaEmision, n.MotivoNota!.Value, n.Total, n.Estado)).ToList());
+        notas.Select(n => new NotaVinculada(
+            n.Id, n.Tipo, n.Numero, n.FechaEmision, Motivo(n)?.Nombre ?? "", Motivo(n)?.Descripcion ?? "", n.Total, n.Estado)).ToList());
+
+    private static (string Nombre, string Codigo, string Descripcion)? Motivo(Comprobante c) => c switch
+    {
+        { MotivoNota: { } m } => (m.ToString(), m.Codigo(), m.Descripcion()),
+        { MotivoDebito: { } m } => (m.ToString(), m.Codigo(), m.Descripcion()),
+        _ => null,
+    };
 }
 
 public sealed record RespuestaSunat(
@@ -202,6 +215,17 @@ public static class Endpoints
             })
             .WithSummary("Representación impresa (PDF) con código QR")
             .WithDescription("Se genera al momento a partir del comprobante guardado; muestra el estado ante SUNAT.");
+
+        api.MapPost("/{id:int}/notas-debito",
+                async (int id, EmitirNotaDebitoSolicitud solicitud, EmitirNotaDebito emitir, CancellationToken ct) =>
+            {
+                var nota = await emitir.EjecutarAsync(id, solicitud, ct);
+                return Results.Created($"/api/comprobantes/{nota.Id}", ComprobanteDetalle.Desde(nota, []));
+            })
+            .WithSummary("Emitir una nota de débito sobre una factura o boleta aceptada")
+            .WithDescription("Motivos (catálogo 10): InteresesMora, AumentoValor y OtrosConceptos. Cada concepto lleva descripción, "
+                + "cantidad, valor unitario sin IGV y afectación: Gravado (suma IGV 18 %) o Inafecto (sin IGV). "
+                + "Sin serie, se usa FD01 para facturas y BD01 para boletas. La nota queda pendiente de envío a SUNAT.");
 
         api.MapPost("/{id:int}/enviar", async (int id, EnviarComprobante enviar, FacturacionDbContext db, CancellationToken ct) =>
                 await ComprobanteDetalle.CargarAsync(await enviar.EjecutarAsync(id, ct: ct), db, ct))

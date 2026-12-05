@@ -93,3 +93,17 @@ Authorization: Bearer {{token}}
   "sustento": "El cliente devolvió una unidad",
   "items": [{ "orden": 1, "cantidad": 1 }]
 }
+
+### Nota de débito: intereses (inafectos) y gastos de cobranza (gravados) sobre el comprobante 2
+POST {{api}}/api/comprobantes/2/notas-debito
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "motivo": "InteresesMora",
+  "sustento": "Pago con 10 días de atraso",
+  "conceptos": [
+    { "descripcion": "Intereses moratorios", "cantidad": 1, "valorUnitario": 4.5, "afectacion": "Inafecto" },
+    { "descripcion": "Gastos de cobranza", "cantidad": 1, "valorUnitario": 10, "afectacion": "Gravado" }
+  ]
+}

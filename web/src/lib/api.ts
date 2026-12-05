@@ -9,7 +9,11 @@ import { COOKIE_SESION, type Rol } from "./token";
  */
 export const API_URL = process.env.API_URL ?? "http://localhost:5176";
 
-export type TipoComprobante = "Factura" | "Boleta" | "NotaCredito";
+export type TipoComprobante = "Factura" | "Boleta" | "NotaCredito" | "NotaDebito";
+/** Catálogo 10 de SUNAT, los motivos de nota de débito que el sistema emite. */
+export type MotivoDebito = "InteresesMora" | "AumentoValor" | "OtrosConceptos";
+/** Catálogo 07: si la línea lleva IGV. */
+export type Afectacion = "Gravado" | "Inafecto";
 /** Catálogo 09 de SUNAT, los motivos que el sistema emite. */
 export type MotivoNota = "AnulacionOperacion" | "AnulacionErrorRuc" | "DevolucionTotal" | "DevolucionPorItem";
 export type TipoDocumento = "SinDocumento" | "Dni" | "Ruc";
@@ -75,6 +79,7 @@ export interface LineaDetalle {
   /** Valor de venta (sin IGV) e IGV ya acreditados de la línea. */
   valorAcreditado: number;
   igvAcreditado: number;
+  afectacion: Afectacion;
 }
 
 export interface DatosNota {
@@ -82,16 +87,20 @@ export interface DatosNota {
   referenciaTipo: TipoComprobante;
   referenciaNumero: string;
   referenciaFecha: string;
-  motivo: MotivoNota;
+  /** Nombre del motivo: un MotivoNota en crédito, un MotivoDebito en débito. */
+  motivo: string;
+  motivoCodigo: string;
   motivoDescripcion: string;
   sustento: string;
 }
 
 export interface NotaVinculada {
   id: number;
+  tipo: TipoComprobante;
   numero: string;
   fechaEmision: string;
-  motivo: MotivoNota;
+  motivo: string;
+  motivoDescripcion: string;
   total: number;
   estado: EstadoSunat;
 }
@@ -106,6 +115,7 @@ export interface ComprobanteDetalle {
   clienteNumeroDocumento: string;
   clienteRazonSocial: string;
   totalGravado: number;
+  totalInafecto: number;
   totalIgv: number;
   total: number;
   estado: EstadoSunat;
@@ -120,9 +130,9 @@ export interface ComprobanteDetalle {
     fechaRespuesta: string | null;
   };
   lineas: LineaDetalle[];
-  /** Solo en notas de crédito. */
+  /** Solo en notas de crédito y débito. */
   nota: DatosNota | null;
-  /** En facturas y boletas: sus notas de crédito. */
+  /** En facturas y boletas: sus notas de crédito y débito. */
   notas: NotaVinculada[];
 }
 
@@ -218,6 +228,14 @@ export const api = {
     id: number,
     cuerpo: { motivo: MotivoNota; sustento: string; items?: { orden: number; cantidad: number }[] },
   ) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-credito`, { method: "POST", body: JSON.stringify(cuerpo) }),
+  emitirNotaDebito: (
+    id: number,
+    cuerpo: {
+      motivo: MotivoDebito;
+      sustento: string;
+      conceptos: { descripcion: string; cantidad: number; valorUnitario: number; afectacion: Afectacion }[];
+    },
+  ) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-debito`, { method: "POST", body: JSON.stringify(cuerpo) }),
   enviar: (id: number) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/enviar`, { method: "POST" }),
   consultarCdr: (id: number) =>
     pedir<{ actualizado: boolean; codigo: string | null; mensaje: string; comprobante: ComprobanteDetalle }>(

@@ -6,13 +6,14 @@ using Facturacion.Domain;
 namespace Facturacion.Infrastructure.Ubl;
 
 /// <summary>
-/// Arma el XML UBL 2.1 de factura, boleta o nota de crédito según la guía de SUNAT.
-/// Por ahora cubre ventas internas gravadas con IGV (catálogo 51: 0101, catálogo 07: 10).
+/// Arma el XML UBL 2.1 de factura, boleta, nota de crédito o nota de débito según las guías de SUNAT.
+/// Cubre ventas internas (catálogo 51: 0101) con líneas gravadas (catálogo 07: 10) o inafectas (30).
 /// </summary>
 public sealed class GeneradorXmlUbl : IGeneradorXml
 {
     public static readonly XNamespace Inv = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
     public static readonly XNamespace Nc = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
+    public static readonly XNamespace Nd = "urn:oasis:names:specification:ubl:schema:xsd:DebitNote-2";
     public static readonly XNamespace Cac = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2";
     public static readonly XNamespace Cbc = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
     public static readonly XNamespace Ext = "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2";
@@ -21,9 +22,15 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
     public string Generar(Comprobante c, Emisor emisor)
     {
         var moneda = c.Moneda;
-        var esNota = c.Tipo == TipoComprobante.NotaCredito;
+        var esNota = c.Tipo is TipoComprobante.NotaCredito or TipoComprobante.NotaDebito;
+        var nombreRaiz = c.Tipo switch
+        {
+            TipoComprobante.NotaCredito => Nc + "CreditNote",
+            TipoComprobante.NotaDebito => Nd + "DebitNote",
+            _ => Inv + "Invoice",
+        };
 
-        var raiz = new XElement(esNota ? Nc + "CreditNote" : Inv + "Invoice",
+        var raiz = new XElement(nombreRaiz,
             new XAttribute(XNamespace.Xmlns + "cac", Cac),
             new XAttribute(XNamespace.Xmlns + "cbc", Cbc),
             new XAttribute(XNamespace.Xmlns + "ds", Ds),
@@ -52,29 +59,36 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             Emisor(emisor),
             Cliente(c),
             c.Tipo == TipoComprobante.Factura ? FormaDePagoContado() : null,
-            TotalImpuestos(c.TotalGravado, c.TotalIgv, moneda, porcentaje: null),
+            TotalImpuestosDocumento(c, moneda),
 
-            new XElement(Cac + "LegalMonetaryTotal",
-                Monto("LineExtensionAmount", c.TotalGravado, moneda),
+            // La nota de débito nombra distinto el mismo bloque de totales.
+            new XElement(Cac + (c.Tipo == TipoComprobante.NotaDebito ? "RequestedMonetaryTotal" : "LegalMonetaryTotal"),
+                Monto("LineExtensionAmount", c.TotalGravado + c.TotalInafecto, moneda),
                 Monto("TaxInclusiveAmount", c.Total, moneda),
                 Monto("PayableAmount", c.Total, moneda)),
 
-            c.Lineas.Select(l => Linea(l, moneda, esNota)));
+            c.Lineas.Select(l => Linea(l, moneda, c.Tipo)));
 
         return new XDocument(new XDeclaration("1.0", "utf-8", "no"), raiz).Declaration + Environment.NewLine
             + raiz.ToString(SaveOptions.DisableFormatting);
     }
 
-    /// <summary>Motivo (catálogo 09) y comprobante que la nota modifica.</summary>
+    /// <summary>Motivo (catálogo 09 en crédito, 10 en débito) y comprobante que la nota modifica.</summary>
     private static IEnumerable<XElement> ReferenciaNota(Comprobante c)
     {
-        if (c.ReferenciaNumero is null || c.ReferenciaTipo is null || c.MotivoNota is null)
-            throw new InvalidOperationException($"La nota {c.Numero} no indica qué comprobante modifica.");
+        var (codigo, descripcion) = c switch
+        {
+            { Tipo: TipoComprobante.NotaCredito, MotivoNota: { } m } => (m.Codigo(), m.Descripcion()),
+            { Tipo: TipoComprobante.NotaDebito, MotivoDebito: { } m } => (m.Codigo(), m.Descripcion()),
+            _ => (null, null),
+        };
+        if (c.ReferenciaNumero is null || c.ReferenciaTipo is null || codigo is null)
+            throw new InvalidOperationException($"La nota {c.Numero} no indica qué comprobante modifica ni por qué.");
 
         yield return new XElement(Cac + "DiscrepancyResponse",
             new XElement(Cbc + "ReferenceID", c.ReferenciaNumero),
-            new XElement(Cbc + "ResponseCode", c.MotivoNota.Value.Codigo()),
-            new XElement(Cbc + "Description", new XCData(c.SustentoNota ?? c.MotivoNota.Value.Descripcion())));
+            new XElement(Cbc + "ResponseCode", codigo),
+            new XElement(Cbc + "Description", new XCData(c.SustentoNota ?? descripcion!)));
         yield return new XElement(Cac + "BillingReference",
             new XElement(Cac + "InvoiceDocumentReference",
                 new XElement(Cbc + "ID", c.ReferenciaNumero),
@@ -127,40 +141,61 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             new XElement(Cbc + "ID", "FormaPago"),
             new XElement(Cbc + "PaymentMeansID", "Contado"));
 
-    private static XElement TotalImpuestos(decimal baseImponible, decimal igv, string moneda, decimal? porcentaje) =>
+    /// <summary>
+    /// Impuestos del documento: un subtotal por tributo presente. El de IGV va siempre (aunque sea cero
+    /// en una nota solo inafecta, SUNAT lo espera); el inafecto solo si hay líneas inafectas.
+    /// </summary>
+    private static XElement TotalImpuestosDocumento(Comprobante c, string moneda) =>
         new(Cac + "TaxTotal",
-            Monto("TaxAmount", igv, moneda),
-            new XElement(Cac + "TaxSubtotal",
-                Monto("TaxableAmount", baseImponible, moneda),
-                Monto("TaxAmount", igv, moneda),
-                new XElement(Cac + "TaxCategory",
-                    porcentaje is null
-                        ? null
-                        : new XElement(Cbc + "Percent", Numero(porcentaje.Value * 100)),
-                    porcentaje is null
-                        ? null
-                        : new XElement(Cbc + "TaxExemptionReasonCode", Catalogos.AfectacionGravado),
-                    new XElement(Cac + "TaxScheme",
-                        new XElement(Cbc + "ID", Catalogos.TributoIgv),
-                        new XElement(Cbc + "Name", "IGV"),
-                        new XElement(Cbc + "TaxTypeCode", "VAT")))));
+            Monto("TaxAmount", c.TotalIgv, moneda),
+            c.TotalGravado > 0 || c.TotalInafecto == 0 ? Subtotal(c.TotalGravado, c.TotalIgv, moneda, Afectacion.Gravado, null) : null,
+            c.TotalInafecto > 0 ? Subtotal(c.TotalInafecto, 0m, moneda, Afectacion.Inafecto, null) : null);
 
-    private static XElement Linea(ComprobanteLinea l, string moneda, bool esNota) =>
-        new(Cac + (esNota ? "CreditNoteLine" : "InvoiceLine"),
+    private static XElement Subtotal(decimal baseImponible, decimal impuesto, string moneda, Afectacion afectacion, decimal? porcentaje)
+    {
+        var (id, nombre, tipo) = afectacion.Tributo();
+        return new XElement(Cac + "TaxSubtotal",
+            Monto("TaxableAmount", baseImponible, moneda),
+            Monto("TaxAmount", impuesto, moneda),
+            new XElement(Cac + "TaxCategory",
+                porcentaje is null ? null : new XElement(Cbc + "Percent", Numero(porcentaje.Value * 100)),
+                // En la línea, catálogo 07; en el documento no va.
+                porcentaje is null ? null : new XElement(Cbc + "TaxExemptionReasonCode", afectacion.Codigo()),
+                new XElement(Cac + "TaxScheme",
+                    new XElement(Cbc + "ID", id),
+                    new XElement(Cbc + "Name", nombre),
+                    new XElement(Cbc + "TaxTypeCode", tipo))));
+    }
+
+    private static XElement Linea(ComprobanteLinea l, string moneda, TipoComprobante tipo)
+    {
+        var (linea, cantidad) = tipo switch
+        {
+            TipoComprobante.NotaCredito => ("CreditNoteLine", "CreditedQuantity"),
+            TipoComprobante.NotaDebito => ("DebitNoteLine", "DebitedQuantity"),
+            _ => ("InvoiceLine", "InvoicedQuantity"),
+        };
+        var gravado = l.Afectacion == Afectacion.Gravado;
+        return new(Cac + linea,
             new XElement(Cbc + "ID", l.Orden),
-            new XElement(Cbc + (esNota ? "CreditedQuantity" : "InvoicedQuantity"),
-                new XAttribute("unitCode", l.UnidadMedida), Numero(l.Cantidad)),
+            new XElement(Cbc + cantidad, new XAttribute("unitCode", l.UnidadMedida), Numero(l.Cantidad)),
             Monto("LineExtensionAmount", l.ValorVenta, moneda),
             new XElement(Cac + "PricingReference",
                 new XElement(Cac + "AlternativeConditionPrice",
                     Monto("PriceAmount", l.PrecioUnitario, moneda),
                     // Catálogo 16, 01: precio unitario con IGV.
                     new XElement(Cbc + "PriceTypeCode", "01"))),
-            TotalImpuestos(l.ValorVenta, l.Igv, moneda, Montos.TasaIgv),
+            new XElement(Cac + "TaxTotal",
+                Monto("TaxAmount", l.Igv, moneda),
+                Subtotal(l.ValorVenta, l.Igv, moneda, l.Afectacion, gravado ? Montos.TasaIgv : 0m)),
             new XElement(Cac + "Item",
                 new XElement(Cbc + "Description", new XCData(l.Descripcion)),
-                new XElement(Cac + "SellersItemIdentification", new XElement(Cbc + "ID", l.CodigoProducto))),
+                // Un concepto de nota de débito no es un producto del catálogo: no lleva código.
+                string.IsNullOrEmpty(l.CodigoProducto)
+                    ? null
+                    : new XElement(Cac + "SellersItemIdentification", new XElement(Cbc + "ID", l.CodigoProducto))),
             new XElement(Cac + "Price", Monto("PriceAmount", l.ValorUnitario, moneda, decimales: 4)));
+    }
 
     private static XElement Monto(string nombre, decimal valor, string moneda, int decimales = 2) =>
         new(Cbc + nombre, new XAttribute("currencyID", moneda),

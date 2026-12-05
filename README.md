@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 7 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración y consulta de CDR. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 9 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR y notas de crédito y de débito. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -15,6 +15,7 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 - **Envío confiable a SUNAT.** El XML se comprime en ZIP y se envía por `sendBill`. Si SUNAT no responde, el comprobante queda pendiente y se reintenta solo, con esperas crecientes; nunca se envía dos veces a la vez.
 - **Representación impresa.** PDF A4 con los datos del emisor y del cliente, el detalle, los totales, el importe en letras, el código QR con los campos que pide SUNAT y el valor resumen (hash de la firma). Indica si SUNAT ya lo aceptó.
 - **Notas de crédito.** Una venta aceptada no se edita: se corrige con una nota de crédito que la anula o devuelve parte de ella, sin acreditar nunca más de lo vendido (ver abajo).
+- **Notas de débito.** Los intereses por mora, un aumento de precio o una penalidad se cobran con una nota de débito sobre el comprobante, sin tocarlo.
 - **Comprobante inmutable.** Se guarda una copia de los datos del cliente y del producto al momento de emitir: editar un precio después no cambia comprobantes pasados.
 
 ## Arquitectura
@@ -160,16 +161,32 @@ Se emiten desde el detalle de una factura o boleta **aceptada** por SUNAT. La no
 - **Concurrencia.** Al emitir se bloquea el comprobante original. Dos notas simultáneas, aunque vayan en series distintas, no pueden devolver dos veces lo mismo; hay una prueba de integración que falla si se quita el bloqueo.
 - El XML es un `CreditNote` UBL 2.1 con `DiscrepancyResponse` (motivo y sustento) y `BillingReference` (comprobante modificado). El servicio beta de SUNAT aceptó notas sobre factura y sobre boleta, totales y parciales, con código 0.
 
+### Notas de débito
+
+Cobran un concepto que se suma a una factura o boleta **aceptada**: no reemplazan al original ni consumen su saldo, así que una nota de débito no impide anularlo después con una nota de crédito.
+
+| Código (catálogo 10) | Motivo |
+|---|---|
+| 01 | Intereses por mora |
+| 02 | Aumento en el valor |
+| 03 | Penalidades / otros conceptos |
+
+- **Conceptos libres.** Cada nota lleva uno o más conceptos con descripción, cantidad y valor unitario sin IGV; no salen del catálogo de productos.
+- **Gravado o inafecto, sin valor por defecto.** Quien emite decide en cada concepto si lleva IGV (afectación 10) o no (afectación 30). La pantalla no deja emitir hasta que se elija: los intereses moratorios y las penalidades suelen ser inafectos, pero eso lo confirma el contador del negocio.
+- **Serie.** FD01 para facturas y BD01 para boletas; la migración las crea.
+- El XML es un `DebitNote` UBL 2.1: los totales van en `RequestedMonetaryTotal`, las líneas son `DebitNoteLine` con `DebitedQuantity` y lo inafecto suma en un subtotal aparte (tributo 9998, INA). El servicio beta de SUNAT aceptó notas gravadas, inafectas y mixtas, sobre factura y sobre boleta, con código 0.
+
 ## Endpoints
 
 | Método | Ruta | Qué hace |
 |---|---|---|
 | `POST` | `/api/comprobantes` | Emite una factura o boleta |
 | `GET` | `/api/comprobantes` | Lista los comprobantes, del más reciente al más antiguo (`?estado=Pendiente`) |
-| `GET` | `/api/comprobantes/{id}` | Detalle con líneas, montos, hash de la firma, respuesta de SUNAT y notas de crédito |
+| `GET` | `/api/comprobantes/{id}` | Detalle con líneas, montos, hash de la firma, respuesta de SUNAT y notas vinculadas |
 | `GET` | `/api/comprobantes/{id}/xml` | XML firmado, con el nombre que exige SUNAT (`RUC-01-F001-1.xml`) |
 | `GET` | `/api/comprobantes/{id}/pdf` | Representación impresa con código QR (se abre en el navegador) |
 | `POST` | `/api/comprobantes/{id}/notas-credito` | Emite una nota de crédito sobre una factura o boleta aceptada |
+| `POST` | `/api/comprobantes/{id}/notas-debito` | Emite una nota de débito sobre una factura o boleta aceptada |
 | `POST` | `/api/comprobantes/{id}/enviar` | Envía a SUNAT ahora, sin esperar al envío automático |
 | `POST` | `/api/comprobantes/{id}/consultar-cdr` | Pregunta a SUNAT por el CDR de una factura (o su nota) en Error (`getStatusCdr`) |
 | `GET` | `/api/comprobantes/{id}/cdr` | Constancia de recepción de SUNAT (`R-RUC-01-F001-1.zip`) |
@@ -201,6 +218,18 @@ POST /api/comprobantes/5/notas-credito
 }
 ```
 
+```json
+POST /api/comprobantes/5/notas-debito
+{
+  "motivo": "InteresesMora",
+  "sustento": "Pago con 10 días de atraso",
+  "conceptos": [
+    { "descripcion": "Intereses moratorios", "cantidad": 1, "valorUnitario": 4.5, "afectacion": "Inafecto" },
+    { "descripcion": "Gastos de cobranza", "cantidad": 1, "valorUnitario": 10, "afectacion": "Gravado" }
+  ]
+}
+```
+
 ## Hoja de ruta
 
 - [x] **Etapa 1: emisión.** Dominio, cálculo de IGV, correlativos concurrentes, XML UBL 2.1, firma digital, API, pruebas, Docker y CI.
@@ -211,9 +240,10 @@ POST /api/comprobantes/5/notas-credito
 - [x] **Etapa 6: pruebas de integración.** API real sobre PostgreSQL en Docker con Testcontainers: sesiones y permisos, emisión concurrente, reglas de negocio y envío a SUNAT con un cliente falso.
 - [x] **Etapa 7: consulta de CDR.** `getStatusCdr` para resolver facturas en Error, con verificación de que el CDR sea del mismo número.
 - [x] **Etapa 8: notas de crédito.** Anulación y devolución total o por ítem, con saldo por línea, series FC01 y BC01, XML `CreditNote`, PDF y pantalla para emitirlas desde el comprobante. Probado contra el servicio beta.
-- [ ] **Ideas para seguir:** notas de débito, descuentos por nota de crédito, comunicación de baja, resumen diario de boletas, otras monedas y operaciones exoneradas o inafectas.
+- [x] **Etapa 9: notas de débito.** Intereses por mora, aumento en el valor y penalidades, con conceptos gravados o inafectos, series FD01 y BD01, XML `DebitNote`, PDF y pantalla para emitirlas. Probado contra el servicio beta.
+- [ ] **Ideas para seguir:** descuentos por nota de crédito, comunicación de baja, resumen diario de boletas, otras monedas y operaciones exoneradas o inafectas.
 
-Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de débito, las notas de crédito por descuento o ajuste (motivos 03, 04, 05, 08, 09, 10 y 13), la comunicación de baja y otras monedas.
+Alcance actual: ventas internas gravadas con IGV en soles; en notas de débito, conceptos gravados o inafectos. Quedan fuera, por ahora, las ventas exoneradas o inafectas, las exportaciones, el IVAP, los descuentos, las notas de crédito por descuento o ajuste (motivos 03, 04, 05, 08, 09, 10 y 13), la comunicación de baja y otras monedas.
 
 ## Notas sobre SUNAT
 

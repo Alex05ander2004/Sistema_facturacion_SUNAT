@@ -122,6 +122,8 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.HasOne<Comprobante>().WithMany().HasForeignKey(x => x.ReferenciaId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.ReferenciaNumero).HasMaxLength(13);
             e.Property(x => x.MotivoNota).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.MotivoDebito).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.TotalInafecto).HasPrecision(12, 2);
             e.Property(x => x.SustentoNota).HasMaxLength(Comprobante.LargoMaximoSustento);
 
             e.OwnsMany(x => x.Lineas, l =>
@@ -134,6 +136,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
                 l.Property(x => x.PrecioUnitario).HasPrecision(12, 2);
                 l.Property(x => x.ValorVenta).HasPrecision(12, 2);
                 l.Property(x => x.Igv).HasPrecision(12, 2);
+                // Se guarda el código del catálogo 07 (10, 30). La migración marca como gravadas las líneas anteriores.
             });
             e.Navigation(x => x.Lineas).HasField("_lineas");
         });

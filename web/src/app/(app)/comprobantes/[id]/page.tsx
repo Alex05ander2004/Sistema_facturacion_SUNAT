@@ -9,7 +9,6 @@ import {
   formatoFecha,
   formatoFechaHora,
   formatoSoles,
-  MOTIVOS_NOTA,
   redondear,
   TIPOS_COMPROBANTE,
   TIPOS_DOCUMENTO,
@@ -46,7 +45,9 @@ export default function DetalleComprobante({ params }: PageProps<"/comprobantes/
 async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params">) {
   const c = await cargar((await params).id);
   const archivo = (tipo: string) => `/comprobantes/${c.id}/archivo/${tipo}`;
-  const esNota = c.tipo === "NotaCredito";
+  // Una nota de crédito resta del comprobante que modifica: sus importes van en rojo entre paréntesis.
+  const esCredito = c.tipo === "NotaCredito";
+  const esNota = esCredito || c.tipo === "NotaDebito";
   const hayDevoluciones = c.lineas.some((l) => l.acreditado > 0);
 
   return (
@@ -86,7 +87,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
               <thead>
                 <tr>
                   <th>Descripción</th>
-                  <th className="text-right">{esNota ? "Cantidad acreditada" : "Cantidad"}</th>
+                  <th className="text-right">{esCredito ? "Cantidad acreditada" : "Cantidad"}</th>
                   {hayDevoluciones && <th className="text-right">Devuelto</th>}
                   <th className="text-right">P. unit. (con IGV)</th>
                   <th className="text-right">Valor venta</th>
@@ -98,7 +99,8 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
                   <tr key={l.orden}>
                     <td className="min-w-44">
                       {l.descripcion}
-                      <span className="block text-[13px] text-texto-suave">{l.codigo}</span>
+                      {l.codigo && <span className="block text-[13px] text-texto-suave">{l.codigo}</span>}
+                      {l.afectacion === "Inafecto" && <span className="block text-[13px] text-sello">Inafecto, sin IGV</span>}
                     </td>
                     <td className="monto text-right whitespace-nowrap">
                       {l.cantidad} <span className="text-[13px] text-texto-suave">{UNIDADES[l.unidadMedida] ?? l.unidadMedida}</span>
@@ -117,8 +119,14 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
             </table>
             <dl className="monto ml-auto w-72 space-y-1.5 border-t-[3px] border-double border-renglon px-4 py-3">
               <Total etiqueta="Op. gravada" valor={c.totalGravado} />
+              {c.totalInafecto > 0 && <Total etiqueta="Op. inafecta" valor={c.totalInafecto} />}
               <Total etiqueta="IGV (18%)" valor={c.totalIgv} />
-              <Total etiqueta={esNota ? "Importe acreditado" : "Importe total"} valor={c.total} fuerte credito={esNota} />
+              <Total
+                etiqueta={esCredito ? "Importe acreditado" : c.tipo === "NotaDebito" ? "Importe a cobrar" : "Importe total"}
+                valor={c.total}
+                fuerte
+                credito={esCredito}
+              />
             </dl>
           </section>
 
@@ -162,7 +170,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
             )}
           </section>
 
-          {!esNota && (c.estado === "Aceptado" || c.notas.length > 0) && <NotasDeCredito c={c} />}
+          {!esNota && (c.estado === "Aceptado" || c.notas.length > 0) && <Notas c={c} />}
 
           <section className="tarjeta space-y-3 p-5">
             <h2 className="font-bold text-texto">Archivos</h2>
@@ -223,7 +231,6 @@ function Total({
 
 /** En una nota: el comprobante que modifica, como el talón que remite a otra hoja del talonario. */
 function Modifica({ nota }: { nota: NonNullable<ComprobanteDetalle["nota"]> }) {
-  const motivo = MOTIVOS_NOTA[nota.motivo];
   return (
     <section className="tarjeta grid gap-4 border-l-4 border-l-sello p-5 sm:grid-cols-[auto_minmax(0,1fr)]">
       <div>
@@ -241,7 +248,7 @@ function Modifica({ nota }: { nota: NonNullable<ComprobanteDetalle["nota"]> }) {
       <div className="sm:border-l sm:border-renglon-suave sm:pl-5">
         <p className="etiqueta">Motivo</p>
         <p className="font-semibold text-texto">
-          <span className="numero mr-2 rounded-[3px] border border-sello/40 px-1.5 py-0.5 text-sm text-sello">{motivo.codigo}</span>
+          <span className="numero mr-2 rounded-[3px] border border-sello/40 px-1.5 py-0.5 text-sm text-sello">{nota.motivoCodigo}</span>
           {nota.motivoDescripcion}
         </p>
         <p className="mt-2 text-[15px] text-texto-suave">{nota.sustento}</p>
@@ -252,19 +259,22 @@ function Modifica({ nota }: { nota: NonNullable<ComprobanteDetalle["nota"]> }) {
 
 /**
  * Notas emitidas sobre una factura o boleta, asentadas como en un libro: el total del comprobante,
- * cada crédito en rojo entre paréntesis y el saldo con doble raya. Las rechazadas no restan.
+ * cada débito sumando, cada crédito en rojo entre paréntesis y el saldo con doble raya.
+ * Las rechazadas por SUNAT no cuentan.
  */
-function NotasDeCredito({ c }: { c: ComprobanteDetalle }) {
+function Notas({ c }: { c: ComprobanteDetalle }) {
   const vigentes = c.notas.filter((n) => n.estado !== "Rechazado");
-  const saldo = redondear(c.total - vigentes.reduce((s, n) => s + n.total, 0));
+  const signo = (tipo: string) => (tipo === "NotaCredito" ? -1 : 1);
+  const saldo = redondear(vigentes.reduce((s, n) => s + signo(n.tipo) * n.total, c.total));
   const quedaPorDevolver = c.lineas.some((l) => l.cantidad > l.acreditado);
 
   return (
     <section className="tarjeta space-y-4 p-5">
-      <h2 className="font-bold text-texto">Notas de crédito</h2>
+      <h2 className="font-bold text-texto">Notas de crédito y débito</h2>
       {c.notas.length === 0 ? (
         <p className="text-sm text-texto-suave">
-          Si el cliente devuelve productos o la venta se anula, emite una nota de crédito. La factura o boleta no se edita.
+          La factura o boleta no se edita. Si el cliente devuelve productos o la venta se anula, emite una nota de
+          crédito; si hay que cobrar algo más, como intereses por mora, una de débito.
         </p>
       ) : (
         <dl className="monto space-y-2 text-[15px]">
@@ -272,36 +282,50 @@ function NotasDeCredito({ c }: { c: ComprobanteDetalle }) {
             <dt>{TIPOS_COMPROBANTE[c.tipo].corto}</dt>
             <dd>{formatoSoles(c.total)}</dd>
           </div>
-          {c.notas.map((n) => (
-            <div key={n.id} className="flex items-start justify-between gap-3">
-              <dt>
-                <Link href={`/comprobantes/${n.id}`} className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta">
-                  {n.numero}
-                </Link>
-                <span className="block text-[13px] text-texto-suave">
-                  {MOTIVOS_NOTA[n.motivo].nombre}
-                  {n.estado !== "Aceptado" && `, ${ESTADOS[n.estado].etiqueta.toLowerCase()}`}
-                </span>
-              </dt>
-              <dd className={n.estado === "Rechazado" ? "text-texto-suave line-through" : "text-numeradora"}>
-                {formatoCredito(n.total)}
-              </dd>
-            </div>
-          ))}
+          {c.notas.map((n) => {
+            const credito = n.tipo === "NotaCredito";
+            return (
+              <div key={n.id} className="flex items-start justify-between gap-3">
+                <dt>
+                  <Link href={`/comprobantes/${n.id}`} className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta">
+                    {n.numero}
+                  </Link>
+                  <span className="block text-[13px] text-texto-suave">
+                    {n.motivoDescripcion}
+                    {n.estado !== "Aceptado" && `, ${ESTADOS[n.estado].etiqueta.toLowerCase()}`}
+                  </span>
+                </dt>
+                <dd
+                  className={
+                    n.estado === "Rechazado" ? "text-texto-suave line-through" : credito ? "text-numeradora" : "text-texto"
+                  }
+                >
+                  <span className="sr-only">{credito ? "Resta " : "Suma "}</span>
+                  {credito ? formatoCredito(n.total) : `+ ${formatoSoles(n.total)}`}
+                </dd>
+              </div>
+            );
+          })}
           <div className="flex justify-between border-t border-renglon pt-2 font-bold text-texto">
             <dt>Saldo</dt>
             <dd className="total-final">{formatoSoles(saldo)}</dd>
           </div>
         </dl>
       )}
-      {c.estado === "Aceptado" &&
-        (quedaPorDevolver ? (
-          <Link href={`/comprobantes/${c.id}/nota`} className="boton-secundario w-full">
-            Emitir nota de crédito
+      {c.estado === "Aceptado" && (
+        <div className="space-y-2">
+          {quedaPorDevolver ? (
+            <Link href={`/comprobantes/${c.id}/nota`} className="boton-secundario w-full">
+              Emitir nota de crédito
+            </Link>
+          ) : (
+            <p className="text-sm text-texto-suave">Todo lo vendido ya fue acreditado.</p>
+          )}
+          <Link href={`/comprobantes/${c.id}/nota-debito`} className="boton-secundario w-full">
+            Emitir nota de débito
           </Link>
-        ) : (
-          <p className="text-sm text-texto-suave">Todo lo vendido ya fue acreditado.</p>
-        ))}
+        </div>
+      )}
     </section>
   );
 }
