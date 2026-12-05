@@ -19,6 +19,8 @@ public sealed class OpcionesAutenticacion
     /// <summary>Clave para firmar los tokens (HMAC-SHA256). Al menos 32 caracteres; secreta.</summary>
     public string ClaveJwt { get; set; } = "";
     public int DuracionHoras { get; set; } = 8;
+    /// <summary>Intentos de ingreso permitidos por minuto desde una misma dirección.</summary>
+    public int IngresosPorMinuto { get; set; } = 20;
     public AdministradorInicial AdministradorInicial { get; set; } = new();
 }
 
@@ -136,7 +138,7 @@ public static class ConfiguracionSesion
             r.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             r.AddPolicy(LimiteIngreso, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "desconocido",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = opciones.IngresosPorMinuto, Window = TimeSpan.FromMinutes(1) }));
         });
         return services;
     }

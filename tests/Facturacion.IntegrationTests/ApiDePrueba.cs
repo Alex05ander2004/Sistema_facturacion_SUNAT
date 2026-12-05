@@ -1,0 +1,133 @@
+using System.Collections.Concurrent;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Facturacion.Application;
+using Facturacion.Domain;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Testcontainers.PostgreSql;
+
+namespace Facturacion.IntegrationTests;
+
+/// <summary>
+/// La API completa (Program.cs real) sobre un PostgreSQL de verdad, levantado en Docker
+/// una sola vez para todas las pruebas. Solo se reemplaza el cliente de SUNAT: las pruebas
+/// no dependen de internet ni del servicio beta.
+/// </summary>
+public sealed class ApiDePrueba : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    public const string CorreoAdmin = "admin@prueba.pe";
+    public const string ClaveAdmin = "clave-admin-de-prueba";
+
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+
+    public SunatFalsa Sunat { get; } = new();
+
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public async Task InitializeAsync()
+    {
+        await _postgres.StartAsync();
+        // Crear el cliente arranca la API: aplica migraciones, siembra datos y crea el administrador.
+        CreateClient().Dispose();
+    }
+
+    public new async Task DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await _postgres.DisposeAsync();
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        // "Pruebas" para que no se lea appsettings.Development.json.
+        builder.UseEnvironment("Pruebas");
+        // UseSetting y no ConfigureAppConfiguration: Program.cs lee estos valores al registrar servicios.
+        builder.UseSetting("ConnectionStrings:Facturacion", _postgres.GetConnectionString());
+        builder.UseSetting("BaseDeDatos:MigrarAlIniciar", "true");
+        builder.UseSetting("BaseDeDatos:SembrarDatosDemo", "true");
+        builder.UseSetting("Autenticacion:ClaveJwt", "clave-jwt-solo-para-pruebas-de-integracion-0123456789");
+        builder.UseSetting("Autenticacion:AdministradorInicial:Correo", CorreoAdmin);
+        builder.UseSetting("Autenticacion:AdministradorInicial:Clave", ClaveAdmin);
+        // Todas las pruebas ingresan desde la misma "dirección": se sube el límite por minuto.
+        builder.UseSetting("Autenticacion:IngresosPorMinuto", "1000");
+        // Las pruebas envían a mano; el proceso en segundo plano las volvería impredecibles.
+        builder.UseSetting("Sunat:EnvioAutomatico", "false");
+
+        builder.ConfigureTestServices(s => s.AddSingleton<IClienteSunat>(Sunat));
+    }
+
+    /// <summary>Cliente HTTP con la sesión ya iniciada.</summary>
+    public async Task<HttpClient> ClienteConSesionAsync(string correo = CorreoAdmin, string clave = ClaveAdmin)
+    {
+        var http = CreateClient();
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(correo, clave));
+        return http;
+    }
+
+    public async Task<string> TokenAsync(string correo, string clave)
+    {
+        using var http = CreateClient();
+        var r = await http.PostAsJsonAsync("/api/auth/ingresar", new { correo, clave });
+        r.EnsureSuccessStatusCode();
+        return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+    }
+
+    /// <summary>Crea un usuario con un correo único y devuelve su id, correo y clave.</summary>
+    public async Task<(int Id, string Correo, string Clave)> CrearUsuarioAsync(HttpClient admin, string rol = "Operador")
+    {
+        var correo = $"usuario-{Guid.NewGuid():N}@prueba.pe";
+        const string clave = "clave-de-usuario-123";
+        var r = await admin.PostAsJsonAsync("/api/usuarios", new { nombre = "Usuario de prueba", correo, rol, clave });
+        r.EnsureSuccessStatusCode();
+        var id = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        return (id, correo, clave);
+    }
+}
+
+/// <summary>
+/// Reemplaza al servicio de SUNAT. Cada prueba define qué responde; además cuenta los envíos
+/// y puede demorar la respuesta para provocar envíos simultáneos.
+/// </summary>
+public sealed class SunatFalsa : IClienteSunat
+{
+    private int _envios;
+
+    public Func<string, ResultadoEnvio> Responder { get; set; } = _ => ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1, 2, 3]);
+    public TimeSpan Demora { get; set; } = TimeSpan.Zero;
+    public ConcurrentBag<string> Archivos { get; } = [];
+    public int Envios => _envios;
+
+    public async Task<ResultadoEnvio> EnviarAsync(string nombreArchivo, string xmlFirmado, CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _envios);
+        Archivos.Add(nombreArchivo);
+        if (Demora > TimeSpan.Zero) await Task.Delay(Demora, ct);
+        return Responder(nombreArchivo);
+    }
+
+    public void Reiniciar()
+    {
+        Interlocked.Exchange(ref _envios, 0);
+        Archivos.Clear();
+        Demora = TimeSpan.Zero;
+        Responder = _ => ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1, 2, 3]);
+    }
+}
+
+/// <summary>
+/// Todas las clases de prueba comparten la misma API y base, y corren una tras otra
+/// (dentro de cada prueba sí hay pedidos en paralelo cuando se prueba concurrencia).
+/// </summary>
+[CollectionDefinition(Nombre)]
+public sealed class ColeccionApi : ICollectionFixture<ApiDePrueba>
+{
+    public const string Nombre = "API con PostgreSQL";
+}

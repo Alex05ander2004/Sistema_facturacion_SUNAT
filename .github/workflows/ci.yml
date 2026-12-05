@@ -21,8 +21,12 @@ jobs:
       - name: Compilar
         run: dotnet build --no-restore -c Release -warnaserror
 
-      - name: Pruebas
-        run: dotnet test --no-build -c Release
+      - name: Pruebas unitarias
+        run: dotnet test tests/Facturacion.UnitTests --no-build -c Release
+
+      # Levantan PostgreSQL en Docker con Testcontainers (el runner de GitHub ya trae Docker).
+      - name: Pruebas de integración
+        run: dotnet test tests/Facturacion.IntegrationTests --no-build -c Release
 
       - name: Imagen Docker
         run: docker build -t facturacion-api .

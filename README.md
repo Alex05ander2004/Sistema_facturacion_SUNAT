@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 5 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web e inicio de sesión. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 6 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión y pruebas de integración. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -87,7 +87,7 @@ En desarrollo los comprobantes van al **servicio beta de SUNAT** con el usuario 
 Todos los endpoints piden un token, salvo `/api/auth/ingresar`, `/api/emisor`, `/health` y la documentación. La web guarda el token en una cookie `httpOnly` y lo manda a la API en cada pedido; el navegador nunca lo ve.
 
 - Contraseñas con PBKDF2 (hasher de ASP.NET Core Identity), mínimo 10 caracteres.
-- Tras 5 intentos fallidos la cuenta se bloquea 15 minutos. Además, la API acepta como máximo 20 intentos de ingreso por minuto desde una misma dirección.
+- Tras 5 intentos fallidos la cuenta se bloquea 15 minutos. Además, la API acepta como máximo 20 intentos de ingreso por minuto desde una misma dirección (configurable).
 - Cambiar la contraseña o desactivar una cuenta cierra sus sesiones al instante: cada token lleva un sello que la API compara con la base en cada pedido.
 - Dos roles: **Operador** (emite, envía, registra clientes y productos) y **Administrador** (además gestiona usuarios).
 
@@ -95,6 +95,7 @@ Todos los endpoints piden un token, salvo `/api/auth/ingresar`, `/api/emisor`, `
 |---|---|---|
 | `Autenticacion:ClaveJwt` | — | Firma de los tokens. Obligatoria, al menos 32 caracteres, secreta y aleatoria. La API no arranca sin ella |
 | `Autenticacion:DuracionHoras` | `8` | Vigencia de una sesión |
+| `Autenticacion:IngresosPorMinuto` | `20` | Intentos de ingreso por minuto desde una misma dirección |
 | `Autenticacion:AdministradorInicial:Correo` y `:Clave` | — | Cuenta que se crea si la base no tiene usuarios |
 
 En la web, la variable `COOKIE_INSEGURA=1` permite la cookie de sesión sin HTTPS. Úsala solo para probar en tu máquina; en un servidor la web debe ir detrás de HTTPS.
@@ -113,6 +114,22 @@ El `docker-compose.yml` trae una clave de tokens y un administrador solo para us
 
 ```powershell
 dotnet test
+```
+
+Hay dos proyectos:
+
+- **`Facturacion.UnitTests`**: dominio, cálculo de montos, XML y firma, lectura de respuestas de SUNAT, PDF y reglas de sesión. No necesitan nada externo.
+- **`Facturacion.IntegrationTests`**: la API real (con su `Program.cs`) sobre un PostgreSQL 17 que [Testcontainers](https://dotnet.testcontainers.org/) levanta en Docker y descarta al terminar. Necesitan Docker corriendo. SUNAT se reemplaza por un cliente falso, así que no dependen de internet.
+
+Las de integración cubren lo que solo se ve con la base de verdad: permisos y sesiones de punta a punta, migraciones, 25 emisiones simultáneas en la misma serie sin números repetidos ni saltos, que un error de validación no consuma número, la firma del XML descargado, y que cinco envíos simultáneos del mismo comprobante lleguen a SUNAT una sola vez. Las dos pruebas de concurrencia fallan si se quita el bloqueo `FOR UPDATE`.
+
+Para correr solo unas u otras:
+
+```powershell
+dotnet test tests/Facturacion.UnitTests
+```
+```powershell
+dotnet test tests/Facturacion.IntegrationTests
 ```
 
 ## Endpoints
@@ -152,7 +169,8 @@ POST /api/comprobantes
 - [x] **Etapa 3: representación impresa.** PDF A4 con código QR y valor resumen.
 - [x] **Etapa 4: interfaz web.** Next.js 16: lista con filtro por estado, emisión con totales en vivo, detalle con respuesta de SUNAT y envío manual, descarga de PDF, XML y CDR, clientes y productos.
 - [x] **Etapa 5: inicio de sesión.** Usuarios con roles, contraseñas con hash, bloqueo por intentos, tokens que se invalidan al cambiar la contraseña o desactivar la cuenta, y nueva identidad visual de la web.
-- [ ] **Siguiente:** pruebas de integración y consulta de CDR (`getStatusCdr`).
+- [x] **Etapa 6: pruebas de integración.** API real sobre PostgreSQL en Docker con Testcontainers: sesiones y permisos, emisión concurrente, reglas de negocio y envío a SUNAT con un cliente falso.
+- [ ] **Siguiente:** consulta de CDR (`getStatusCdr`) para resolver los comprobantes en estado Error.
 
 Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de crédito y débito, la comunicación de baja, otras monedas y la consulta de CDR (`getStatusCdr`) para recuperar la respuesta de un envío cuya conexión se cortó.
 
