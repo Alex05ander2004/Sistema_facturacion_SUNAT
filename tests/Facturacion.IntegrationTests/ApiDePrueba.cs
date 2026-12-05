@@ -103,6 +103,12 @@ public sealed class SunatFalsa : IClienteSunat
     public Func<string, ResultadoEnvio> Responder { get; set; } = _ => ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1, 2, 3]);
     public TimeSpan Demora { get; set; } = TimeSpan.Zero;
     public ConcurrentBag<string> Archivos { get; } = [];
+    /// <summary>Respuesta a la consulta de CDR; recibe el número consultado (F001-5). Por defecto, "no existe".</summary>
+    public Func<string, ResultadoConsulta> ResponderConsulta { get; set; } = NoExiste;
+    public ConcurrentBag<string> Consultas { get; } = [];
+
+    // Código y texto de ejemplo: la prueba solo comprueba que se muestren tal cual.
+    private static ResultadoConsulta NoExiste(string _) => new("0011", "El comprobante de pago electrónico no existe", null);
     public int Envios => _envios;
 
     public async Task<ResultadoEnvio> EnviarAsync(string nombreArchivo, string xmlFirmado, CancellationToken ct = default)
@@ -113,8 +119,17 @@ public sealed class SunatFalsa : IClienteSunat
         return Responder(nombreArchivo);
     }
 
+    public Task<ResultadoConsulta> ConsultarCdrAsync(
+        string ruc, TipoComprobante tipo, string serie, int correlativo, CancellationToken ct = default)
+    {
+        Consultas.Add($"{ruc}-{tipo.Codigo()}-{serie}-{correlativo}");
+        return Task.FromResult(ResponderConsulta($"{serie}-{correlativo}"));
+    }
+
     public void Reiniciar()
     {
+        Consultas.Clear();
+        ResponderConsulta = NoExiste;
         Interlocked.Exchange(ref _envios, 0);
         Archivos.Clear();
         Demora = TimeSpan.Zero;

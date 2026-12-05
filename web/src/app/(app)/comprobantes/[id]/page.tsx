@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Cargando, EstadoSunat } from "@/components/ui";
 import { api, ErrorApi } from "@/lib/api";
 import { ESTADOS, formatoFecha, formatoFechaHora, formatoSoles, TIPOS_DOCUMENTO, UNIDADES } from "@/lib/formato";
+import { BotonConsultar } from "./boton-consultar";
 import { BotonEnviar } from "./boton-enviar";
 
 export const metadata = { title: "Comprobante" };
@@ -134,6 +135,9 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
               {c.sunat.proximoIntento && <div>Próximo reintento: {formatoFechaHora(c.sunat.proximoIntento)}</div>}
             </dl>
             {c.estado === "Pendiente" && <BotonEnviar id={c.id} />}
+            {c.tipo === "Factura" && (c.estado === "Error" || (c.estado === "Pendiente" && c.sunat.intentos > 0)) && (
+              <BotonConsultar id={c.id} />
+            )}
           </section>
 
           <section className="tarjeta space-y-3 p-5">

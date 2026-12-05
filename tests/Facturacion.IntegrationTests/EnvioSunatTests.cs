@@ -152,3 +152,103 @@ public class EnvioSunatTests : IAsyncLifetime
         Assert.Equal(1, _api.Sunat.Envios);
     }
 }
+
+[Collection(ColeccionApi.Nombre)]
+public class ConsultaCdrTests : IAsyncLifetime
+{
+    private readonly ApiDePrueba _api;
+    private HttpClient _http = null!;
+
+    public ConsultaCdrTests(ApiDePrueba api) => _api = api;
+
+    public async Task InitializeAsync()
+    {
+        _api.Sunat.Reiniciar();
+        _http = await _api.ClienteConSesionAsync();
+    }
+
+    public Task DisposeAsync()
+    {
+        _http.Dispose();
+        _api.Sunat.Reiniciar();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Factura que al enviarse recibió 1033: SUNAT dice tenerla, pero no tenemos su CDR.</summary>
+    private async Task<(int Id, string Numero)> FacturaEnError(string serie = "F001", int cliente = Semilla.ClienteRuc)
+    {
+        var r = await _http.PostAsJsonAsync("/api/comprobantes",
+            new { serie, clienteId = cliente, items = new[] { new { productoId = Semilla.Cafe, cantidad = 1 } } });
+        r.EnsureSuccessStatusCode();
+        var c = await r.Content.ReadFromJsonAsync<JsonElement>();
+        var id = c.GetProperty("id").GetInt32();
+        _api.Sunat.Responder = _ => ResultadoEnvio.DesdeFalla("1033", "El comprobante fue registrado previamente con otros datos");
+        (await _http.PostAsync($"/api/comprobantes/{id}/enviar", null)).EnsureSuccessStatusCode();
+        return (id, c.GetProperty("numero").GetString()!);
+    }
+
+    private Task<HttpResponseMessage> Consultar(int id) => _http.PostAsync($"/api/comprobantes/{id}/consultar-cdr", null);
+
+    [Fact]
+    public async Task Si_sunat_tiene_el_cdr_se_guarda_y_la_factura_queda_aceptada()
+    {
+        var (id, numero) = await FacturaEnError();
+        _api.Sunat.ResponderConsulta = n => new ResultadoConsulta("0001", "El comprobante existe y está aceptado.",
+            ResultadoEnvio.DesdeCdr("0", $"La Factura numero {n}, ha sido aceptada", [], [4, 2]) with { Referencia = n });
+
+        var r = await Consultar(id);
+
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var cuerpo = await r.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(cuerpo.GetProperty("actualizado").GetBoolean());
+        Assert.Equal("Aceptado", cuerpo.GetProperty("comprobante").GetProperty("estado").GetString());
+        Assert.Equal($"20000000001-01-{numero}", Assert.Single(_api.Sunat.Consultas));
+        Assert.Equal([4, 2], await _http.GetByteArrayAsync($"/api/comprobantes/{id}/cdr"));
+    }
+
+    [Fact]
+    public async Task Si_sunat_no_tiene_el_cdr_el_estado_no_cambia_y_se_muestra_su_respuesta()
+    {
+        var (id, _) = await FacturaEnError();
+
+        var cuerpo = await (await Consultar(id)).Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.False(cuerpo.GetProperty("actualizado").GetBoolean());
+        Assert.Equal("0011", cuerpo.GetProperty("codigo").GetString());
+        Assert.Equal("El comprobante de pago electrónico no existe", cuerpo.GetProperty("mensaje").GetString());
+        Assert.Equal("Error", cuerpo.GetProperty("comprobante").GetProperty("estado").GetString());
+    }
+
+    [Fact]
+    public async Task Un_cdr_de_otro_numero_se_rechaza_sin_tocar_el_comprobante()
+    {
+        var (id, _) = await FacturaEnError();
+        _api.Sunat.ResponderConsulta = _ => new ResultadoConsulta("0001", "Aceptado",
+            ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1]) with { Referencia = "F001-999999" });
+
+        var r = await Consultar(id);
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        var detalle = await _http.GetFromJsonAsync<JsonElement>($"/api/comprobantes/{id}");
+        Assert.Equal("Error", detalle.GetProperty("estado").GetString());
+        Assert.False(detalle.GetProperty("sunat").GetProperty("tieneCdr").GetBoolean());
+    }
+
+    [Fact]
+    public async Task No_se_consultan_boletas_ni_comprobantes_ya_aceptados()
+    {
+        var (boleta, _) = await FacturaEnError("B001", Semilla.ClientesVarios);
+        var (aceptada, _) = await FacturaEnError();
+        _api.Sunat.ResponderConsulta = n => new ResultadoConsulta("0001", "Aceptado",
+            ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1]) with { Referencia = n });
+        (await Consultar(aceptada)).EnsureSuccessStatusCode();
+
+        var r1 = await Consultar(boleta);
+        var r2 = await Consultar(aceptada);
+
+        Assert.Equal(HttpStatusCode.BadRequest, r1.StatusCode);
+        Assert.Contains("facturas", await r1.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, r2.StatusCode);
+        Assert.Single(_api.Sunat.Consultas);
+    }
+}

@@ -63,6 +63,12 @@ public interface IReloj
 public interface IClienteSunat
 {
     Task<ResultadoEnvio> EnviarAsync(string nombreArchivo, string xmlFirmado, CancellationToken ct = default);
+
+    /// <summary>
+    /// Pregunta a SUNAT por un comprobante ya enviado (billConsultService, getStatusCdr) y trae su CDR
+    /// si existe. Tampoco lanza por errores de red o de SUNAT.
+    /// </summary>
+    Task<ResultadoConsulta> ConsultarCdrAsync(string ruc, TipoComprobante tipo, string serie, int correlativo, CancellationToken ct = default);
 }
 
 /// <summary>Calcula y verifica hashes de contraseña (lento a propósito, con sal).</summary>
@@ -76,3 +82,9 @@ public interface IHasherClaves
     /// </summary>
     bool Verificar(string hash, string clave, out bool debeRehashear);
 }
+
+/// <summary>
+/// Respuesta de la consulta de CDR. <see cref="Cdr"/> trae el CDR ya leído cuando SUNAT lo devolvió;
+/// si no, <see cref="Codigo"/> y <see cref="Mensaje"/> dicen por qué (no existe, sin permiso, sin conexión...).
+/// </summary>
+public sealed record ResultadoConsulta(string? Codigo, string Mensaje, ResultadoEnvio? Cdr);

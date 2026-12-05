@@ -187,6 +187,31 @@ public sealed class Comprobante
         }
     }
 
+    /// <summary>
+    /// Registra el CDR obtenido al consultar a SUNAT (getStatusCdr). Sirve para resolver un comprobante
+    /// en Error o Pendiente cuyo destino real se desconoce: por ejemplo, SUNAT lo recibió pero la
+    /// respuesta se perdió, y al reenviarlo contestó "registrado previamente" (1033).
+    /// No cuenta como intento de envío.
+    /// </summary>
+    public void RegistrarConsulta(ResultadoEnvio resultado, DateTimeOffset ahora)
+    {
+        if (Estado is not (EstadoSunat.Pendiente or EstadoSunat.Error))
+            throw new DomainException($"El comprobante {Numero} ya tiene respuesta definitiva de SUNAT (estado {Estado}).");
+        if (resultado.Cdr is null || resultado.Tipo is not (TipoResultadoEnvio.Aceptado or TipoResultadoEnvio.Rechazado))
+            throw new ArgumentException("Solo se registra una consulta que trajo el CDR.", nameof(resultado));
+        // El CDR debe ser de este comprobante: nunca se guarda la constancia de otro número.
+        if (resultado.Referencia is not null && resultado.Referencia != Numero)
+            throw new DomainException($"SUNAT devolvió el CDR de {resultado.Referencia}, no el de {Numero}. No se registró.");
+
+        Estado = resultado.Tipo == TipoResultadoEnvio.Aceptado ? EstadoSunat.Aceptado : EstadoSunat.Rechazado;
+        CodigoRespuestaSunat = resultado.Codigo;
+        DescripcionRespuestaSunat = Recortar(resultado.Descripcion, 1000);
+        ObservacionesSunat = resultado.Observaciones.Count == 0 ? null : string.Join('\n', resultado.Observaciones);
+        Cdr = resultado.Cdr;
+        FechaRespuestaSunat = ahora;
+        ProximoIntento = null;
+    }
+
     private static string Recortar(string texto, int maximo) => texto.Length <= maximo ? texto : texto[..maximo];
 
     /// <summary>Nombre de archivo que exige SUNAT: RUC-TIPO-SERIE-CORRELATIVO.</summary>

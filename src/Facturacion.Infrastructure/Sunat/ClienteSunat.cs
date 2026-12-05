@@ -15,7 +15,11 @@ public sealed class OpcionesSunat
     /// <summary>Servicio beta de SUNAT: acepta cualquier comprobante de prueba y no tiene valor tributario.</summary>
     public const string UrlBeta = "https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService";
 
+    /// <summary>Consulta de CDR en producción. SUNAT no ofrece este servicio en el ambiente beta.</summary>
+    public const string UrlConsultaProduccion = "https://e-factura.sunat.gob.pe/ol-it-wsconscpegem/billConsultService";
+
     public string Url { get; set; } = UrlBeta;
+    public string UrlConsulta { get; set; } = UrlConsultaProduccion;
     /// <summary>RUC seguido del usuario SOL, por ejemplo 20000000001MODDATOS.</summary>
     public string Usuario { get; set; } = "";
     public string Clave { get; set; } = "";
@@ -41,27 +45,11 @@ public sealed partial class ClienteSunat(HttpClient http, IOptions<OpcionesSunat
     {
         var o = opciones.Value;
         var zip = Comprimir(nombreArchivo, xmlFirmado);
-        var sobre = new XDocument(
-            new XElement(Soap + "Envelope",
-                new XAttribute(XNamespace.Xmlns + "soapenv", Soap),
-                new XAttribute(XNamespace.Xmlns + "ser", Ser),
-                new XAttribute(XNamespace.Xmlns + "wsse", Wsse),
-                new XElement(Soap + "Header",
-                    new XElement(Wsse + "Security",
-                        new XElement(Wsse + "UsernameToken",
-                            new XElement(Wsse + "Username", o.Usuario),
-                            new XElement(Wsse + "Password", o.Clave)))),
-                new XElement(Soap + "Body",
-                    new XElement(Ser + "sendBill",
-                        new XElement("fileName", $"{nombreArchivo}.zip"),
-                        new XElement("contentFile", Convert.ToBase64String(zip))))));
+        var operacion = new XElement(Ser + "sendBill",
+            new XElement("fileName", $"{nombreArchivo}.zip"),
+            new XElement("contentFile", Convert.ToBase64String(zip)));
 
-        using var solicitud = new HttpRequestMessage(HttpMethod.Post, o.Url)
-        {
-            Content = new StringContent(sobre.ToString(SaveOptions.DisableFormatting), Encoding.UTF8, "text/xml"),
-        };
-        solicitud.Headers.Add("SOAPAction", "urn:sendBill");
-
+        using var solicitud = Solicitud(o.Url, "urn:sendBill", operacion);
         try
         {
             using var respuesta = await http.SendAsync(solicitud, ct);
@@ -80,6 +68,90 @@ public sealed partial class ClienteSunat(HttpClient http, IOptions<OpcionesSunat
                 ? $"SUNAT no respondió en {o.TimeoutSegundos} segundos."
                 : ex.Message);
         }
+    }
+
+    public async Task<ResultadoConsulta> ConsultarCdrAsync(
+        string ruc, TipoComprobante tipo, string serie, int correlativo, CancellationToken ct = default)
+    {
+        var o = opciones.Value;
+        var operacion = new XElement(Ser + "getStatusCdr",
+            new XElement("rucComprobante", ruc),
+            new XElement("tipoComprobante", tipo.Codigo()),
+            new XElement("serieComprobante", serie),
+            new XElement("numeroComprobante", correlativo));
+
+        using var solicitud = Solicitud(o.UrlConsulta, "urn:getStatusCdr", operacion);
+        try
+        {
+            using var respuesta = await http.SendAsync(solicitud, ct);
+            var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
+            // Con credenciales que no son de producción SUNAT responde 401 con texto plano, no un Fault.
+            var resultado = respuesta.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                ? new ResultadoConsulta(null, ErrorCredencialesConsulta, null)
+                : InterpretarConsulta(cuerpo)
+                  ?? new ResultadoConsulta(null, $"SUNAT respondió HTTP {(int)respuesta.StatusCode} sin un mensaje reconocible.", null);
+            logger.LogInformation("Consulta de CDR {Serie}-{Correlativo}: {Codigo} {Mensaje} (CDR: {TieneCdr})",
+                serie, correlativo, resultado.Codigo, resultado.Mensaje, resultado.Cdr is not null);
+            return resultado;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or XmlException or InvalidDataException or FormatException
+                                       || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            logger.LogWarning(ex, "No se pudo consultar el CDR de {Serie}-{Correlativo}", serie, correlativo);
+            return new ResultadoConsulta(null, ex is TaskCanceledException
+                ? $"SUNAT no respondió en {o.TimeoutSegundos} segundos."
+                : ex.Message, null);
+        }
+    }
+
+    public const string ErrorCredencialesConsulta =
+        "SUNAT rechazó el usuario o la clave SOL. La consulta de CDR solo existe en producción y necesita credenciales SOL reales.";
+
+    /// <summary>Sobre SOAP con las credenciales SOL (WS-Security UsernameToken) y la operación pedida.</summary>
+    private HttpRequestMessage Solicitud(string url, string accion, XElement operacion)
+    {
+        var o = opciones.Value;
+        var sobre = new XDocument(
+            new XElement(Soap + "Envelope",
+                new XAttribute(XNamespace.Xmlns + "soapenv", Soap),
+                new XAttribute(XNamespace.Xmlns + "ser", Ser),
+                new XAttribute(XNamespace.Xmlns + "wsse", Wsse),
+                new XElement(Soap + "Header",
+                    new XElement(Wsse + "Security",
+                        new XElement(Wsse + "UsernameToken",
+                            new XElement(Wsse + "Username", o.Usuario),
+                            new XElement(Wsse + "Password", o.Clave)))),
+                new XElement(Soap + "Body", operacion)));
+
+        var solicitud = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(sobre.ToString(SaveOptions.DisableFormatting), Encoding.UTF8, "text/xml"),
+        };
+        solicitud.Headers.Add("SOAPAction", accion);
+        return solicitud;
+    }
+
+    /// <summary>
+    /// Lee la respuesta de getStatusCdr: statusCdr con statusCode, statusMessage y, si existe, el CDR
+    /// en content. También acepta un Fault (por ejemplo, credenciales incorrectas). Null si no es ninguno.
+    /// </summary>
+    public static ResultadoConsulta? InterpretarConsulta(string cuerpoSoap)
+    {
+        if (string.IsNullOrWhiteSpace(cuerpoSoap) || !cuerpoSoap.TrimStart().StartsWith('<')) return null;
+        var doc = XDocument.Parse(cuerpoSoap);
+        string? Hijo(XElement padre, string nombre) =>
+            padre.Elements().FirstOrDefault(e => e.Name.LocalName == nombre)?.Value.Trim();
+
+        var estado = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "statusCdr");
+        if (estado is not null)
+        {
+            var contenido = Hijo(estado, "content");
+            var cdr = string.IsNullOrEmpty(contenido) ? null : LeerCdr(Convert.FromBase64String(contenido));
+            return new ResultadoConsulta(Hijo(estado, "statusCode"), Hijo(estado, "statusMessage") ?? "", cdr);
+        }
+
+        // Un Fault se interpreta igual que en el envío; aquí solo interesan su código y mensaje.
+        return Interpretar(cuerpoSoap) is { Cdr: null } falla ? new ResultadoConsulta(falla.Codigo, falla.Descripcion, null) : null;
     }
 
     /// <summary>ZIP con un único archivo RUC-TIPO-SERIE-NUMERO.xml, como exige SUNAT.</summary>
@@ -140,7 +212,8 @@ public sealed partial class ClienteSunat(HttpClient http, IOptions<OpcionesSunat
         var observaciones = raiz.Elements().Where(e => e.Name.LocalName == "Note")
             .Select(e => e.Value.Trim()).Where(n => n.Length > 0).ToList();
 
-        return ResultadoEnvio.DesdeCdr(Valor("ResponseCode"), Valor("Description"), observaciones, cdrZip);
+        return ResultadoEnvio.DesdeCdr(Valor("ResponseCode"), Valor("Description"), observaciones, cdrZip)
+            with { Referencia = Valor("ReferenceID") is { Length: > 0 } r ? r : null };
     }
 
     [GeneratedRegex(@"(\d+)\s*$")]

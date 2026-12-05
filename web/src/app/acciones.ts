@@ -92,6 +92,17 @@ export async function enviarComprobante(id: number): Promise<Resultado> {
   }
 }
 
+export async function consultarCdr(id: number): Promise<Resultado> {
+  try {
+    const r = await api.consultarCdr(id);
+    refresh();
+    if (r.actualizado) return { ok: `SUNAT tenía el CDR. Estado: ${r.comprobante.estado}.` };
+    return { error: `SUNAT no devolvió el CDR${r.codigo ? ` (${r.codigo})` : ""}: ${r.mensaje}` };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
+
 export interface SolicitudEmision {
   serie: string;
   clienteId: number;

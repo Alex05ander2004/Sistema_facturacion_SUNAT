@@ -41,6 +41,8 @@ public sealed record RespuestaSunat(
     string? Codigo, string? Descripcion, IReadOnlyList<string> Observaciones, bool TieneCdr,
     int Intentos, DateTimeOffset? ProximoIntento, DateTimeOffset? FechaRespuesta);
 
+public sealed record RespuestaConsultaCdr(bool Actualizado, string? Codigo, string Mensaje, ComprobanteDetalle Comprobante);
+
 public static class Endpoints
 {
     public static void MapCatalogos(this IEndpointRouteBuilder app)
@@ -154,6 +156,17 @@ public static class Endpoints
             .WithSummary("Enviar a SUNAT ahora")
             .WithDescription("Envía el comprobante pendiente sin esperar al envío automático y devuelve la respuesta de SUNAT. "
                 + "Si SUNAT no responde, el comprobante sigue pendiente y se reintenta más tarde.");
+
+        api.MapPost("/{id:int}/consultar-cdr", async (int id, ConsultarCdr consultar, CancellationToken ct) =>
+            {
+                var r = await consultar.EjecutarAsync(id, ct);
+                return new RespuestaConsultaCdr(
+                    r.Actualizado, r.Consulta.Codigo, r.Consulta.Mensaje, ComprobanteDetalle.Desde(r.Comprobante));
+            })
+            .WithSummary("Consultar en SUNAT el CDR de una factura en Error o Pendiente")
+            .WithDescription("Usa el servicio getStatusCdr, que SUNAT ofrece solo en producción y solo para facturas. "
+                + "Si SUNAT tiene el CDR, se guarda y el comprobante pasa a Aceptado o Rechazado; si no, queda como estaba "
+                + "y la respuesta trae el código y mensaje de SUNAT.");
 
         api.MapGet("/{id:int}/cdr", async (int id, FacturacionDbContext db) =>
             {

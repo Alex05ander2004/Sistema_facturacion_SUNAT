@@ -27,6 +27,9 @@ public sealed record ResultadoEnvio(
     IReadOnlyList<string> Observaciones,
     byte[]? Cdr)
 {
+    /// <summary>Número del comprobante al que se refiere el CDR (cbc:ReferenceID), si vino uno.</summary>
+    public string? Referencia { get; init; }
+
     /// <summary>Respuesta con CDR: SUNAT procesó el comprobante.</summary>
     public static ResultadoEnvio DesdeCdr(string codigo, string descripcion, IReadOnlyList<string> observaciones, byte[] cdr)
     {

@@ -183,6 +183,11 @@ export const api = {
   emitir: (cuerpo: { serie: string; clienteId: number; items: { productoId: number; cantidad: number }[] }) =>
     pedir<ComprobanteDetalle>("/api/comprobantes", { method: "POST", body: JSON.stringify(cuerpo) }),
   enviar: (id: number) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/enviar`, { method: "POST" }),
+  consultarCdr: (id: number) =>
+    pedir<{ actualizado: boolean; codigo: string | null; mensaje: string; comprobante: ComprobanteDetalle }>(
+      `/api/comprobantes/${id}/consultar-cdr`,
+      { method: "POST" },
+    ),
   crearCliente: (cuerpo: Omit<Cliente, "id">) =>
     pedir<Cliente>("/api/clientes", { method: "POST", body: JSON.stringify(cuerpo) }),
   crearProducto: (cuerpo: { codigo: string; descripcion: string; unidadMedida: string; valorUnitario: number }) =>

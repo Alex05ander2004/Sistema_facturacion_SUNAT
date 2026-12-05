@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 6 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión y pruebas de integración. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 7 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración y consulta de CDR. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -81,6 +81,16 @@ En desarrollo los comprobantes van al **servicio beta de SUNAT** con el usuario 
 | `Sunat:EnvioAutomatico` | `true` | Envío de pendientes en segundo plano |
 | `Sunat:IntervaloSegundos` | `30` | Cada cuánto busca pendientes |
 | `Sunat:TimeoutSegundos` | `30` | Espera máxima por la respuesta de SUNAT |
+| `Sunat:UrlConsulta` | producción | Servicio `billConsultService` para la consulta de CDR |
+
+#### Consulta de CDR
+
+Cuando un envío termina en **Error** (por ejemplo, SUNAT responde 1033 "registrado previamente con otros datos" porque recibió el comprobante pero la respuesta se perdió), `POST /api/comprobantes/{id}/consultar-cdr` le pregunta a SUNAT por ese número con `getStatusCdr`. En la web es el botón **Consultar CDR en SUNAT** del detalle.
+
+- Si SUNAT devuelve el CDR, se guarda y el estado pasa a Aceptado o Rechazado según el código del propio CDR. Antes se comprueba que el CDR sea de ese mismo número.
+- Si no lo devuelve, el estado no cambia y se muestra el código y el mensaje de SUNAT.
+- Solo para **facturas** en Error, o en Pendiente con algún intento previo. SUNAT no ofrece esta consulta para boletas.
+- SUNAT solo ofrece este servicio **en producción** y con credenciales SOL reales. Con el usuario de pruebas `MODDATOS` responde "Authentication Failed", y la web lo explica así.
 
 ### Inicio de sesión
 
@@ -142,6 +152,7 @@ dotnet test tests/Facturacion.IntegrationTests
 | `GET` | `/api/comprobantes/{id}/xml` | XML firmado, con el nombre que exige SUNAT (`RUC-01-F001-1.xml`) |
 | `GET` | `/api/comprobantes/{id}/pdf` | Representación impresa con código QR (se abre en el navegador) |
 | `POST` | `/api/comprobantes/{id}/enviar` | Envía a SUNAT ahora, sin esperar al envío automático |
+| `POST` | `/api/comprobantes/{id}/consultar-cdr` | Pregunta a SUNAT por el CDR de una factura en Error (`getStatusCdr`) |
 | `GET` | `/api/comprobantes/{id}/cdr` | Constancia de recepción de SUNAT (`R-RUC-01-F001-1.zip`) |
 | `GET`, `POST` | `/api/clientes`, `/api/productos` | Catálogos |
 | `GET` | `/api/series`, `/api/emisor` | Configuración del emisor |
@@ -170,9 +181,10 @@ POST /api/comprobantes
 - [x] **Etapa 4: interfaz web.** Next.js 16: lista con filtro por estado, emisión con totales en vivo, detalle con respuesta de SUNAT y envío manual, descarga de PDF, XML y CDR, clientes y productos.
 - [x] **Etapa 5: inicio de sesión.** Usuarios con roles, contraseñas con hash, bloqueo por intentos, tokens que se invalidan al cambiar la contraseña o desactivar la cuenta, y nueva identidad visual de la web.
 - [x] **Etapa 6: pruebas de integración.** API real sobre PostgreSQL en Docker con Testcontainers: sesiones y permisos, emisión concurrente, reglas de negocio y envío a SUNAT con un cliente falso.
-- [ ] **Siguiente:** consulta de CDR (`getStatusCdr`) para resolver los comprobantes en estado Error.
+- [x] **Etapa 7: consulta de CDR.** `getStatusCdr` para resolver facturas en Error, con verificación de que el CDR sea del mismo número.
+- [ ] **Ideas para seguir:** notas de crédito y débito, comunicación de baja, resumen diario de boletas, otras monedas y operaciones exoneradas o inafectas.
 
-Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de crédito y débito, la comunicación de baja, otras monedas y la consulta de CDR (`getStatusCdr`) para recuperar la respuesta de un envío cuya conexión se cortó.
+Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de crédito y débito, la comunicación de baja y otras monedas.
 
 ## Notas sobre SUNAT
 

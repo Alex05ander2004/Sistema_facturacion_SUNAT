@@ -68,3 +68,7 @@ Authorization: Bearer {{token}}
 ### Comprobantes que esperan envío o reintento
 GET {{api}}/api/comprobantes?estado=Pendiente
 Authorization: Bearer {{token}}
+
+### Consultar en SUNAT el CDR de una factura en Error (solo producción, credenciales SOL reales)
+POST {{api}}/api/comprobantes/1/consultar-cdr
+Authorization: Bearer {{token}}

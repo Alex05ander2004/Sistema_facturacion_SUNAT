@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddHttpClient<IClienteSunat, ClienteSunat>((sp, http) =>
             http.Timeout = TimeSpan.FromSeconds(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesSunat>>().Value.TimeoutSegundos));
         services.AddScoped<EnviarComprobante>();
+        services.AddScoped<ConsultarCdr>();
         services.AddHostedService<EnvioAutomatico>();
         return services;
     }
