@@ -1,8 +1,8 @@
 # Facturación electrónica SUNAT
 
-API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR).
+API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapa 2 de 3**. La emisión, la firma y el envío al servicio beta de SUNAT funcionan. El PDF es la siguiente etapa (ver [Hoja de ruta](#hoja-de-ruta)).
+> Estado: **etapas 1 a 3 del backend completas**. Emisión, firma, envío al servicio beta de SUNAT y PDF funcionan. Falta la interfaz web (ver [Hoja de ruta](#hoja-de-ruta)).
 
 ## Qué resuelve
 
@@ -13,6 +13,7 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 - **Reglas tributarias.** Una factura solo se emite a un cliente con RUC; una boleta mayor a S/ 700 debe identificar al comprador.
 - **Documento firmado.** El XML se firma con XMLDSig dentro de `ext:ExtensionContent`; si alguien cambia un monto después, la firma deja de ser válida.
 - **Envío confiable a SUNAT.** El XML se comprime en ZIP y se envía por `sendBill`. Si SUNAT no responde, el comprobante queda pendiente y se reintenta solo, con esperas crecientes; nunca se envía dos veces a la vez.
+- **Representación impresa.** PDF A4 con los datos del emisor y del cliente, el detalle, los totales, el importe en letras, el código QR con los campos que pide SUNAT y el valor resumen (hash de la firma). Indica si SUNAT ya lo aceptó.
 - **Comprobante inmutable.** Se guarda una copia de los datos del cliente y del producto al momento de emitir: editar un precio después no cambia comprobantes pasados.
 
 ## Arquitectura
@@ -21,10 +22,10 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 src/
   Facturacion.Domain          Entidades y reglas: Comprobante, Serie, Cliente, Producto, IGV
   Facturacion.Application     Casos de uso EmitirComprobante y EnviarComprobante, y las interfaces que necesitan
-  Facturacion.Infrastructure  EF Core + PostgreSQL, generador UBL 2.1, firma digital, cliente SOAP de SUNAT y envío automático
+  Facturacion.Infrastructure  EF Core + PostgreSQL, generador UBL 2.1, firma digital, cliente SOAP de SUNAT, envío automático y PDF
   Facturacion.Api             Endpoints HTTP (Minimal APIs), OpenAPI y Scalar
 tests/
-  Facturacion.UnitTests       Reglas, montos, importe en letras, XML, firma y respuestas de SUNAT
+  Facturacion.UnitTests       Reglas, montos, importe en letras, XML, firma, respuestas de SUNAT, QR y PDF
 ```
 
 Las dependencias apuntan hacia adentro: el dominio no conoce la base de datos ni el formato XML.
@@ -40,6 +41,7 @@ Las dependencias apuntan hacia adentro: el dominio no conoce la base de datos ni
 | Clasificar la respuesta de SUNAT por su código | 0 y 4000+ = aceptado; 2000–3999 = rechazado (el número queda usado); 0200–1999 = no recibido por un error del documento, reintentar no sirve; 0100–0199, red o timeout = falla temporal, se reintenta. |
 | Reintentos con espera creciente (1, 2, 4… min, máx. 1 h) | Una caída de SUNAT no debe perder comprobantes ni saturar el servicio. Tras 10 intentos pasa a `Error` para revisión manual. |
 | `FOR UPDATE` sobre el comprobante al enviarlo | El envío automático y un envío manual simultáneo no pueden mandar el mismo comprobante dos veces. |
+| PDF generado al pedirlo, no guardado | Sale siempre del comprobante guardado (que no cambia), así que no hace falta almacenarlo, y refleja el estado actual ante SUNAT. |
 | Excepción de dominio → 400 | Una regla incumplida es un error del cliente, se responde con el motivo y no ensucia los logs de errores. |
 
 ## Cómo ejecutarlo
@@ -90,6 +92,7 @@ dotnet test
 | `GET` | `/api/comprobantes` | Lista los comprobantes, del más reciente al más antiguo (`?estado=Pendiente`) |
 | `GET` | `/api/comprobantes/{id}` | Detalle con líneas, montos, hash de la firma y respuesta de SUNAT |
 | `GET` | `/api/comprobantes/{id}/xml` | XML firmado, con el nombre que exige SUNAT (`RUC-01-F001-1.xml`) |
+| `GET` | `/api/comprobantes/{id}/pdf` | Representación impresa con código QR (se abre en el navegador) |
 | `POST` | `/api/comprobantes/{id}/enviar` | Envía a SUNAT ahora, sin esperar al envío automático |
 | `GET` | `/api/comprobantes/{id}/cdr` | Constancia de recepción de SUNAT (`R-RUC-01-F001-1.zip`) |
 | `GET`, `POST` | `/api/clientes`, `/api/productos` | Catálogos |
@@ -110,7 +113,8 @@ POST /api/comprobantes
 
 - [x] **Etapa 1: emisión.** Dominio, cálculo de IGV, correlativos concurrentes, XML UBL 2.1, firma digital, API, pruebas, Docker y CI.
 - [x] **Etapa 2: SUNAT.** ZIP, envío por `sendBill`, lectura del CDR, estados Aceptado / Rechazado / Error y reintentos en segundo plano. Probado contra el servicio beta.
-- [ ] **Etapa 3: representación impresa.** PDF del comprobante con código QR y una interfaz web en Next.js.
+- [x] **Etapa 3: representación impresa.** PDF A4 con código QR y valor resumen.
+- [ ] **Etapa 4: interfaz web** en Next.js para emitir, consultar y descargar comprobantes.
 
 Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por ahora, las operaciones exoneradas o inafectas, los descuentos, las notas de crédito y débito, la comunicación de baja, otras monedas y la consulta de CDR (`getStatusCdr`) para recuperar la respuesta de un envío cuya conexión se cortó.
 
@@ -119,8 +123,10 @@ Alcance actual: ventas internas gravadas con IGV en soles. Quedan fuera, por aho
 - Los datos de prueba son ficticios: el RUC `20000000001` no pertenece a ninguna empresa.
 - Sin certificado configurado, la API firma con un certificado autofirmado de prueba. En producción SUNAT exige un certificado digital emitido por una entidad acreditada; se configura con `Certificado:Ruta` y `Certificado:Clave`.
 - La estructura del XML sigue la [guía de factura UBL 2.1 de SUNAT](https://cpe.sunat.gob.pe/sites/default/files/inline-files/guia%2Bxml%2Bfactura%2Bversion%202-1%2B1%2B0%20%282%29_0%20%282%29.pdf). El servicio beta acepta las facturas y boletas generadas, firmadas con RSA-SHA256, con código 0 y sin observaciones.
+- El código QR contiene, separados por `|`: RUC del emisor, tipo, serie, número, IGV, total, fecha de emisión, tipo y número de documento del cliente y el valor resumen.
+- El PDF usa [QuestPDF](https://www.questpdf.com/) con su licencia Community, gratuita para empresas con ingresos anuales menores a USD 1 millón. Una empresa más grande necesita una licencia comercial.
 - El servicio beta no valida la clave SOL ni el certificado: aceptar ahí no garantiza que producción acepte. Antes de pasar a producción hay que probar con el certificado y el usuario SOL reales de la empresa.
 
 ## Tecnologías
 
-.NET 10 · ASP.NET Core Minimal APIs · Entity Framework Core · PostgreSQL · System.Security.Cryptography.Xml · xUnit · Docker · GitHub Actions
+.NET 10 · ASP.NET Core Minimal APIs · Entity Framework Core · PostgreSQL · System.Security.Cryptography.Xml · QuestPDF · QRCoder · xUnit · Docker · GitHub Actions

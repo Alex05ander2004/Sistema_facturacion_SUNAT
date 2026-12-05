@@ -35,6 +35,9 @@ GET {{api}}/api/comprobantes
 ### XML firmado del comprobante 1
 GET {{api}}/api/comprobantes/1/xml
 
+### PDF del comprobante 1 (representación impresa con QR)
+GET {{api}}/api/comprobantes/1/pdf
+
 ### Enviar el comprobante 1 a SUNAT ahora (servicio beta)
 POST {{api}}/api/comprobantes/1/enviar
 

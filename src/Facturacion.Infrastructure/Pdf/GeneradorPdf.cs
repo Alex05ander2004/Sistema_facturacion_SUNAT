@@ -1,0 +1,228 @@
+using System.Globalization;
+using Facturacion.Application;
+using Facturacion.Domain;
+using Facturacion.Infrastructure.Ubl;
+using QRCoder;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+
+namespace Facturacion.Infrastructure.Pdf;
+
+/// <summary>
+/// Representación impresa de la factura o boleta en A4: datos del emisor, recuadro con RUC
+/// y número, cliente, detalle, totales, importe en letras, código QR y valor resumen (hash).
+/// Todo sale del comprobante guardado, no de los catálogos actuales: el PDF de un
+/// comprobante viejo es igual aunque luego cambien precios o clientes.
+/// </summary>
+public sealed class GeneradorPdf : IGeneradorPdf
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    private const string ColorPrincipal = "#1F3A5F";
+    private const string ColorBorde = "#C8CED6";
+    private const string ColorFondo = "#F2F4F7";
+
+    static GeneradorPdf()
+    {
+        // Licencia Community de QuestPDF: gratuita para empresas con ingresos anuales menores a USD 1 millón.
+        QuestPDF.Settings.License = LicenseType.Community;
+    }
+
+    public byte[] Generar(Comprobante c, Emisor emisor) => Documento(c, emisor).GeneratePdf();
+
+    /// <summary>Imágenes PNG de cada página, para revisar el diseño sin abrir un visor de PDF.</summary>
+    public IEnumerable<byte[]> GenerarImagenes(Comprobante c, Emisor emisor) =>
+        Documento(c, emisor).GenerateImages(new ImageGenerationSettings { RasterDpi = 110 });
+
+    private static Document Documento(Comprobante c, Emisor emisor) =>
+        Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.Margin(32);
+            page.DefaultTextStyle(t => t.FontSize(9).FontColor(Colors.Grey.Darken4));
+
+            page.Header().Element(x => Cabecera(x, c, emisor));
+            page.Content().PaddingVertical(14).Column(col =>
+            {
+                col.Spacing(12);
+                col.Item().Element(x => DatosCliente(x, c));
+                col.Item().Element(x => Detalle(x, c));
+                col.Item().Element(x => Totales(x, c));
+                col.Item().Element(x => PieConQr(x, c, emisor));
+            });
+            page.Footer().AlignCenter().Text(t =>
+            {
+                t.DefaultTextStyle(s => s.FontSize(7.5f).FontColor(Colors.Grey.Darken1));
+                t.Span($"Representación impresa de la {NombreTipo(c.Tipo).ToLowerInvariant()}. ");
+                t.Span("Puede verificarla en www.sunat.gob.pe · Página ");
+                t.CurrentPageNumber();
+                t.Span(" de ");
+                t.TotalPages();
+            });
+        }));
+
+    private static void Cabecera(IContainer x, Comprobante c, Emisor e) => x.Row(row =>
+    {
+        row.RelativeItem().PaddingRight(16).Column(col =>
+        {
+            col.Item().Text(e.NombreComercial).FontSize(18).Bold().FontColor(ColorPrincipal);
+            col.Item().Text(e.RazonSocial).SemiBold();
+            col.Item().Text(e.Direccion);
+            col.Item().Text($"{e.Distrito} - {e.Provincia} - {e.Departamento}");
+        });
+
+        row.ConstantItem(200).Border(1.5f).BorderColor(ColorPrincipal).Column(col =>
+        {
+            col.Item().PaddingTop(8).AlignCenter().Text($"R.U.C. {e.Ruc}").FontSize(12).Bold();
+            col.Item().Background(ColorPrincipal).PaddingVertical(5).AlignCenter()
+                .Text(NombreTipo(c.Tipo).ToUpperInvariant()).FontSize(11).Bold().FontColor(Colors.White);
+            col.Item().PaddingVertical(8).AlignCenter().Text(c.Numero).FontSize(13).Bold();
+        });
+    });
+
+    private static void DatosCliente(IContainer x, Comprobante c) =>
+        x.Border(1).BorderColor(ColorBorde).Padding(8).Row(row =>
+        {
+            row.RelativeItem(3).Column(col =>
+            {
+                col.Spacing(2);
+                Campo(col, c.Tipo == TipoComprobante.Factura ? "Razón social" : "Cliente", c.ClienteRazonSocial);
+                if (c.ClienteTipoDocumento != TipoDocumentoIdentidad.SinDocumento)
+                    Campo(col, c.ClienteTipoDocumento == TipoDocumentoIdentidad.Ruc ? "RUC" : "DNI", c.ClienteNumeroDocumento);
+                if (c.ClienteDireccion is not null)
+                    Campo(col, "Dirección", c.ClienteDireccion);
+            });
+            row.RelativeItem(2).Column(col =>
+            {
+                col.Spacing(2);
+                Campo(col, "Fecha de emisión", c.FechaEmision.ToString("dd/MM/yyyy", Inv));
+                Campo(col, "Moneda", c.Moneda == "PEN" ? "Soles" : c.Moneda);
+                if (c.Tipo == TipoComprobante.Factura)
+                    Campo(col, "Forma de pago", "Contado");
+            });
+        });
+
+    private static void Campo(ColumnDescriptor col, string etiqueta, string valor) =>
+        col.Item().Text(t =>
+        {
+            t.Span($"{etiqueta}: ").SemiBold();
+            t.Span(valor);
+        });
+
+    private static void Detalle(IContainer x, Comprobante c) => x.Table(tabla =>
+    {
+        tabla.ColumnsDefinition(cols =>
+        {
+            cols.ConstantColumn(48);  // cantidad
+            cols.ConstantColumn(40);  // unidad
+            cols.ConstantColumn(58);  // código
+            cols.RelativeColumn();    // descripción
+            cols.ConstantColumn(62);  // valor unitario
+            cols.ConstantColumn(62);  // precio unitario
+            cols.ConstantColumn(68);  // importe
+        });
+
+        tabla.Header(h =>
+        {
+            foreach (var (texto, derecha) in new[]
+                     {
+                         ("Cant.", true), ("Unid.", false), ("Código", false), ("Descripción", false),
+                         ("V. unit.", true), ("P. unit.", true), ("Importe", true),
+                     })
+            {
+                var celda = h.Cell().Background(ColorPrincipal).Padding(5);
+                (derecha ? celda.AlignRight() : celda).Text(texto).Bold().FontColor(Colors.White);
+            }
+        });
+
+        foreach (var l in c.Lineas)
+        {
+            string fondo = l.Orden % 2 == 0 ? ColorFondo : "#FFFFFF";
+            IContainer Celda() => tabla.Cell().Background(fondo).BorderBottom(0.5f).BorderColor(ColorBorde).Padding(5);
+
+            Celda().AlignRight().Text(l.Cantidad.ToString("0.####", Inv));
+            Celda().Text(Unidad(l.UnidadMedida));
+            Celda().Text(l.CodigoProducto);
+            Celda().Text(l.Descripcion);
+            Celda().AlignRight().Text(l.ValorUnitario.ToString("#,##0.00##", Inv));
+            Celda().AlignRight().Text(Monto(l.PrecioUnitario));
+            Celda().AlignRight().Text(Monto(l.ValorVenta));
+        }
+    });
+
+    private static void Totales(IContainer x, Comprobante c) => x.Row(row =>
+    {
+        row.RelativeItem().PaddingRight(16).AlignBottom().Text(t =>
+        {
+            t.Span("SON: ").SemiBold();
+            t.Span(MontoEnLetras.Convertir(c.Total));
+        });
+
+        row.ConstantItem(200).Border(1).BorderColor(ColorBorde).Column(col =>
+        {
+            void Linea(string etiqueta, decimal valor, bool total = false)
+            {
+                var fila = col.Item().Background(total ? ColorFondo : "#FFFFFF").PaddingHorizontal(8).PaddingVertical(4);
+                fila.Row(r =>
+                {
+                    var izq = r.RelativeItem().Text(etiqueta);
+                    var der = r.AutoItem().Text($"S/ {Monto(valor)}");
+                    if (total) { izq.Bold(); der.Bold(); }
+                });
+            }
+
+            Linea("Op. gravada", c.TotalGravado);
+            Linea($"IGV ({Montos.TasaIgv * 100:0}%)", c.TotalIgv);
+            Linea("Importe total", c.Total, total: true);
+        });
+    });
+
+    private static void PieConQr(IContainer x, Comprobante c, Emisor e) =>
+        x.Border(1).BorderColor(ColorBorde).Padding(8).Row(row =>
+        {
+            row.ConstantItem(96).Image(CodigoQr(ContenidoQr.Generar(c, e.Ruc)));
+            row.RelativeItem().PaddingLeft(12).AlignMiddle().Column(col =>
+            {
+                col.Spacing(3);
+                col.Item().Text(t =>
+                {
+                    t.Span("Valor resumen: ").SemiBold();
+                    t.Span(c.HashFirma ?? "—");
+                });
+                col.Item().Text($"Representación impresa de la {NombreTipo(c.Tipo).ToLowerInvariant()}, " +
+                                "generada a partir del XML firmado.");
+
+                var (estado, color) = c.Estado switch
+                {
+                    EstadoSunat.Aceptado => ("Aceptado por SUNAT", Colors.Green.Darken2),
+                    EstadoSunat.Pendiente => ("Pendiente de envío a SUNAT", Colors.Orange.Darken2),
+                    EstadoSunat.Rechazado => ("RECHAZADO POR SUNAT: sin valor tributario", Colors.Red.Darken2),
+                    _ => ("NO RECIBIDO POR SUNAT: sin valor tributario", Colors.Red.Darken2),
+                };
+                col.Item().Text(estado).Bold().FontColor(color);
+            });
+        });
+
+    private static byte[] CodigoQr(string texto)
+    {
+        using var generador = new QRCodeGenerator();
+        using var datos = generador.CreateQrCode(texto, QRCodeGenerator.ECCLevel.Q);
+        return new PngByteQRCode(datos).GetGraphic(10);
+    }
+
+    private static string NombreTipo(TipoComprobante tipo) => tipo switch
+    {
+        TipoComprobante.Factura => "Factura electrónica",
+        TipoComprobante.Boleta => "Boleta de venta electrónica",
+        _ => tipo.ToString(),
+    };
+
+    private static string Unidad(string codigo) => codigo switch
+    {
+        Catalogos.UnidadBienes => "UND",
+        Catalogos.UnidadServicios => "SERV",
+        _ => codigo,
+    };
+
+    private static string Monto(decimal valor) => valor.ToString("#,##0.00", Inv);
+}

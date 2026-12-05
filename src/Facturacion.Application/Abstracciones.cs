@@ -41,6 +41,12 @@ public interface IFirmadorXml
     XmlFirmado Firmar(string xml);
 }
 
+/// <summary>Arma la representación impresa (PDF) del comprobante, con su código QR.</summary>
+public interface IGeneradorPdf
+{
+    byte[] Generar(Comprobante comprobante, Emisor emisor);
+}
+
 /// <summary>Fecha de "hoy" en la zona horaria de Perú, inyectable para las pruebas.</summary>
 public interface IReloj
 {

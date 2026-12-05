@@ -135,6 +135,19 @@ public static class Endpoints
             })
             .WithSummary("Descargar el XML firmado, con el nombre de archivo que exige SUNAT");
 
+        api.MapGet("/{id:int}/pdf", async (int id, FacturacionDbContext db, IGeneradorPdf pdf, HttpContext ctx) =>
+            {
+                var c = await db.Comprobantes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+                if (c is null) return Results.NotFound();
+
+                var emisor = await db.Emisores.AsNoTracking().SingleAsync();
+                // inline: el navegador lo muestra en lugar de descargarlo; "Guardar" usa este nombre.
+                ctx.Response.Headers.ContentDisposition = $"inline; filename=\"{c.NombreArchivo(emisor.Ruc)}.pdf\"";
+                return Results.File(pdf.Generar(c, emisor), "application/pdf");
+            })
+            .WithSummary("Representación impresa (PDF) con código QR")
+            .WithDescription("Se genera al momento a partir del comprobante guardado; muestra el estado ante SUNAT.");
+
         api.MapPost("/{id:int}/enviar", async (int id, EnviarComprobante enviar, CancellationToken ct) =>
                 ComprobanteDetalle.Desde(await enviar.EjecutarAsync(id, ct: ct)))
             .WithSummary("Enviar a SUNAT ahora")

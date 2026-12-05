@@ -1,6 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
 using Facturacion.Application;
 using Facturacion.Infrastructure.Firma;
+using Facturacion.Infrastructure.Pdf;
 using Facturacion.Infrastructure.Persistencia;
 using Facturacion.Infrastructure.Sunat;
 using Facturacion.Infrastructure.Ubl;
@@ -26,6 +27,7 @@ public static class DependencyInjection
         services.AddSingleton<IGeneradorXml, GeneradorXmlUbl>();
         services.AddSingleton(sp => CargarCertificado(config, sp.GetRequiredService<ILogger<FirmadorXml>>()));
         services.AddSingleton<IFirmadorXml, FirmadorXml>();
+        services.AddSingleton<IGeneradorPdf, GeneradorPdf>();
         services.AddScoped<EmitirComprobante>();
 
         services.Configure<OpcionesSunat>(config.GetSection("Sunat"));
