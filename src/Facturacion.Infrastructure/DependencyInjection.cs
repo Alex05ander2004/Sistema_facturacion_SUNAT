@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IReloj, RelojPeru>();
         services.AddSingleton<IGeneradorXml, GeneradorXmlUbl>();
+        services.AddSingleton<IGeneradorXmlBaja, GeneradorXmlBaja>();
         services.AddSingleton(sp => CargarCertificado(config, sp.GetRequiredService<ILogger<FirmadorXml>>()));
         services.AddSingleton<IFirmadorXml, FirmadorXml>();
         services.AddSingleton<IGeneradorPdf, GeneradorPdf>();
@@ -40,6 +41,8 @@ public static class DependencyInjection
             http.Timeout = TimeSpan.FromSeconds(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesSunat>>().Value.TimeoutSegundos));
         services.AddScoped<EnviarComprobante>();
         services.AddScoped<ConsultarCdr>();
+        services.AddScoped<ProcesarBaja>();
+        services.AddScoped<DarDeBaja>();
         services.AddHostedService<EnvioAutomatico>();
         return services;
     }

@@ -63,6 +63,9 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("BajaEnCurso")
+                        .HasColumnType("boolean");
+
                     b.Property<byte[]>("Cdr")
                         .HasColumnType("bytea");
 
@@ -185,6 +188,90 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .IsUnique();
 
                     b.ToTable("comprobantes", (string)null);
+                });
+
+            modelBuilder.Entity("Facturacion.Domain.ComunicacionBaja", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<byte[]>("Cdr")
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("CodigoRespuesta")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("ComprobanteCorrelativo")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("ComprobanteFecha")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ComprobanteId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ComprobanteSerie")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character(4)")
+                        .IsFixedLength();
+
+                    b.Property<int>("ComprobanteTipo")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Correlativo")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DescripcionRespuesta")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly>("Fecha")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset?>("FechaRespuesta")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Observaciones")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("ProximoIntento")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Ticket")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("XmlFirmado")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComprobanteId");
+
+                    b.HasIndex("Estado", "ProximoIntento");
+
+                    b.HasIndex("Fecha", "Correlativo")
+                        .IsUnique();
+
+                    b.ToTable("comunicaciones_baja", (string)null);
                 });
 
             modelBuilder.Entity("Facturacion.Domain.Emisor", b =>
@@ -428,6 +515,15 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         });
 
                     b.Navigation("Lineas");
+                });
+
+            modelBuilder.Entity("Facturacion.Domain.ComunicacionBaja", b =>
+                {
+                    b.HasOne("Facturacion.Domain.Comprobante", null)
+                        .WithMany()
+                        .HasForeignKey("ComprobanteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

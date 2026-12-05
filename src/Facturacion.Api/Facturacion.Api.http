@@ -107,3 +107,16 @@ Authorization: Bearer {{token}}
     { "descripcion": "Gastos de cobranza", "cantidad": 1, "valorUnitario": 10, "afectacion": "Gravado" }
   ]
 }
+
+### Comunicación de baja de la factura 3 (aceptada, sin notas, hasta 7 días desde su emisión)
+POST {{api}}/api/comprobantes/3/baja
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "motivo": "Comprobante emitido por duplicado"
+}
+
+### Consultar el ticket de la comunicación de baja 1 (si quedó EnProceso)
+POST {{api}}/api/bajas/1/procesar
+Authorization: Bearer {{token}}

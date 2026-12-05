@@ -102,6 +102,15 @@ body {
   .tarjeta {
     @apply rounded-[4px] border border-renglon bg-hoja;
   }
+  /*
+   * Sello de baja: la marca de goma que se estampa sobre una hoja anulada del talonario.
+   * Doble borde, tinta de numeradora y una inclinación leve, como puesto a mano.
+   */
+  .sello-baja {
+    @apply rounded-[4px] border-[3px] border-double border-numeradora px-3 py-1 text-numeradora;
+    transform: rotate(-3deg);
+    background: color-mix(in srgb, var(--color-numeradora) 4%, transparent);
+  }
 
   /*
    * Tabla de libro contable: renglones verdes, doble raya bajo el encabezado

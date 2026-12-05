@@ -178,6 +178,12 @@ public sealed class Comprobante
 
     public const int LargoMaximoSustento = 250;
 
+    /// <summary>
+    /// Hay una comunicación de baja enviada (o por enviar) que SUNAT todavía no resolvió.
+    /// Mientras tanto el comprobante no admite notas.
+    /// </summary>
+    public bool BajaEnCurso { get; private set; }
+
     /// <summary>Tras estos intentos fallidos el envío automático se detiene y el comprobante pasa a Error.</summary>
     public const int MaximoIntentos = 10;
 
@@ -256,7 +262,7 @@ public sealed class Comprobante
 
         // Solo restan las notas de crédito: una nota de débito agrega conceptos, no cambia lo vendido.
         var vigentes = notasPrevias
-            .Where(n => n.Tipo == TipoComprobante.NotaCredito && n.Estado != EstadoSunat.Rechazado && n.ReferenciaId == original.Id)
+            .Where(n => n.Tipo == TipoComprobante.NotaCredito && n.EstaVigente && n.ReferenciaId == original.Id)
             .ToList();
         var acreditado = vigentes.SelectMany(n => n.Lineas)
             .GroupBy(l => l.OrdenOriginal ?? 0)
@@ -380,9 +386,25 @@ public sealed class Comprobante
         if (original.Estado != EstadoSunat.Aceptado)
             throw new DomainException(
                 $"Solo se emite una {nombre} sobre un comprobante aceptado por SUNAT; {original.Numero} está {original.Estado}.");
+        if (original.BajaEnCurso)
+            throw new DomainException(
+                $"{original.Numero} tiene una comunicación de baja en curso; no admite notas mientras SUNAT no la resuelva.");
         if (fechaEmision < original.FechaEmision)
             throw new DomainException("La nota no puede tener fecha anterior al comprobante que modifica.");
     }
+
+    /// <summary>Cuenta ante SUNAT: no fue rechazado ni dado de baja.</summary>
+    public bool EstaVigente => Estado is not (EstadoSunat.Rechazado or EstadoSunat.Anulado);
+
+    internal void IniciarBaja() => BajaEnCurso = true;
+
+    internal void ConfirmarBaja()
+    {
+        Estado = EstadoSunat.Anulado;
+        BajaEnCurso = false;
+    }
+
+    internal void RevertirBaja() => BajaEnCurso = false;
 
     private static string ValidarSustento(string? sustento, string nombre)
     {

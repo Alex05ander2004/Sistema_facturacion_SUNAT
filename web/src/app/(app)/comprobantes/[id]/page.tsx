@@ -2,13 +2,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Cargando, EstadoSunat } from "@/components/ui";
-import { api, type ComprobanteDetalle, ErrorApi } from "@/lib/api";
+import { api, type BajaDetalle, type ComprobanteDetalle, ErrorApi } from "@/lib/api";
 import {
   ESTADOS,
+  ESTADOS_BAJA,
   formatoCredito,
   formatoFecha,
   formatoFechaHora,
   formatoSoles,
+  hoyEnLima,
   redondear,
   TIPOS_COMPROBANTE,
   TIPOS_DOCUMENTO,
@@ -16,6 +18,7 @@ import {
 } from "@/lib/formato";
 import { BotonConsultar } from "./boton-consultar";
 import { BotonEnviar } from "./boton-enviar";
+import { BotonProcesarBaja } from "./boton-procesar-baja";
 
 export const metadata = { title: "Comprobante" };
 
@@ -49,6 +52,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
   const esCredito = c.tipo === "NotaCredito";
   const esNota = esCredito || c.tipo === "NotaDebito";
   const hayDevoluciones = c.lineas.some((l) => l.acreditado > 0);
+  const bajaAceptada = c.estado === "Anulado" ? c.bajas.find((b) => b.estado === "Aceptada") : undefined;
 
   return (
     <>
@@ -64,6 +68,15 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
           <EstadoSunat estado={c.estado} />
           <span className="text-texto-suave">Emitida el {formatoFecha(c.fechaEmision)}</span>
         </div>
+        {/* Dado de baja: el sello de "anulado" que se estampa sobre la hoja del talonario. */}
+        {bajaAceptada && (
+          <p className="sello-baja ml-auto">
+            <span className="block text-lg leading-tight font-bold">Dada de baja</span>
+            <span className="numero block text-[13px]">
+              {bajaAceptada.identificador}, el {formatoFecha(bajaAceptada.fecha)}
+            </span>
+          </p>
+        )}
       </header>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -172,6 +185,8 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
 
           {!esNota && (c.estado === "Aceptado" || c.notas.length > 0) && <Notas c={c} />}
 
+          {c.fechaLimiteBaja && (c.estado === "Aceptado" || c.bajas.length > 0) && <Baja c={c} />}
+
           <section className="tarjeta space-y-3 p-5">
             <h2 className="font-bold text-texto">Archivos</h2>
             <div className="flex flex-col gap-2">
@@ -263,7 +278,7 @@ function Modifica({ nota }: { nota: NonNullable<ComprobanteDetalle["nota"]> }) {
  * Las rechazadas por SUNAT no cuentan.
  */
 function Notas({ c }: { c: ComprobanteDetalle }) {
-  const vigentes = c.notas.filter((n) => n.estado !== "Rechazado");
+  const vigentes = c.notas.filter((n) => n.estado !== "Rechazado" && n.estado !== "Anulado");
   const signo = (tipo: string) => (tipo === "NotaCredito" ? -1 : 1);
   const saldo = redondear(vigentes.reduce((s, n) => s + signo(n.tipo) * n.total, c.total));
   const quedaPorDevolver = c.lineas.some((l) => l.cantidad > l.acreditado);
@@ -297,7 +312,11 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
                 </dt>
                 <dd
                   className={
-                    n.estado === "Rechazado" ? "text-texto-suave line-through" : credito ? "text-numeradora" : "text-texto"
+                    n.estado === "Rechazado" || n.estado === "Anulado"
+                      ? "text-texto-suave line-through"
+                      : credito
+                        ? "text-numeradora"
+                        : "text-texto"
                   }
                 >
                   <span className="sr-only">{credito ? "Resta " : "Suma "}</span>
@@ -312,7 +331,7 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
           </div>
         </dl>
       )}
-      {c.estado === "Aceptado" && (
+      {c.estado === "Aceptado" && !c.bajaEnCurso && (
         <div className="space-y-2">
           {quedaPorDevolver ? (
             <Link href={`/comprobantes/${c.id}/nota`} className="boton-secundario w-full">
@@ -327,5 +346,81 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Comunicación de baja: el historial de las enviadas (una rechazada deja intentar de nuevo) y,
+ * si todavía se puede, el acceso para darla de baja. Solo facturas y sus notas.
+ */
+function Baja({ c }: { c: ComprobanteDetalle }) {
+  const limite = c.fechaLimiteBaja!;
+  const vencido = hoyEnLima() > limite;
+  const conNotas = c.notas.some((n) => n.estado !== "Rechazado" && n.estado !== "Anulado");
+  const nombre = TIPOS_COMPROBANTE[c.tipo].corto.toLowerCase();
+
+  return (
+    <section className="tarjeta space-y-4 p-5">
+      <h2 className="font-bold text-texto">Comunicación de baja</h2>
+      {c.bajas.map((b) => (
+        <RegistroBaja key={b.id} b={b} />
+      ))}
+      {c.estado === "Aceptado" && !c.bajaEnCurso && (
+        <div className={`space-y-3 ${c.bajas.length > 0 ? "border-t border-renglon-suave pt-4" : ""}`}>
+          {vencido ? (
+            <p className="text-sm text-texto-suave">
+              El plazo para darla de baja venció el {formatoFecha(limite)}. Para anularla, emite una nota de crédito.
+            </p>
+          ) : conNotas ? (
+            <p className="text-sm text-texto-suave">
+              Tiene notas vigentes. Para darla de baja, primero da de baja cada nota desde su propia página.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-texto-suave">
+                Si esta {nombre} no debió emitirse, puedes darla de baja ante SUNAT hasta el{" "}
+                <span className="font-semibold text-texto">{formatoFecha(limite)}</span>.
+              </p>
+              <Link href={`/comprobantes/${c.id}/baja`} className="boton-secundario w-full border-numeradora/40 text-numeradora hover:border-numeradora">
+                Dar de baja
+              </Link>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RegistroBaja({ b }: { b: BajaDetalle }) {
+  const estado = ESTADOS_BAJA[b.estado];
+  const enCurso = b.estado === "Pendiente" || b.estado === "EnProceso";
+  return (
+    <div className="space-y-2 text-[15px]">
+      <div className="flex items-baseline justify-between gap-3">
+        <a href={`/bajas/${b.id}/xml`} download className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta">
+          {b.identificador}
+        </a>
+        <span className={`text-sm font-bold ${estado.clase}`}>{estado.etiqueta}</span>
+      </div>
+      <p className="text-texto">{b.motivo}</p>
+      {b.descripcion && (
+        <p className="rounded-[3px] border border-renglon-suave bg-papel/60 p-2.5 text-sm">
+          {b.codigo && <span className="monto mr-1 font-semibold">[{b.codigo}]</span>}
+          {b.descripcion}
+        </p>
+      )}
+      <dl className="space-y-0.5 text-[13px] text-texto-suave">
+        {b.ticket && <div>Ticket {b.ticket}</div>}
+        {b.fechaRespuesta && <div>Última respuesta: {formatoFechaHora(b.fechaRespuesta)}</div>}
+        {b.proximoIntento && enCurso && <div>Próxima consulta automática: {formatoFechaHora(b.proximoIntento)}</div>}
+      </dl>
+      {b.tieneCdr && (
+        <a href={`/bajas/${b.id}/cdr`} download className="enlace text-sm">
+          Constancia de SUNAT (ZIP)
+        </a>
+      )}
+      {enCurso && <BotonProcesarBaja id={b.id} pendiente={b.estado === "Pendiente"} />}
+    </div>
   );
 }

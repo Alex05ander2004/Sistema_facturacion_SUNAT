@@ -9,6 +9,7 @@ namespace Facturacion.Infrastructure.Sunat;
 /// <summary>
 /// Cada cierto intervalo envía a SUNAT los comprobantes pendientes, incluidos los que
 /// fallaron antes por red o caída del servicio y ya cumplieron su tiempo de espera.
+/// También envía las comunicaciones de baja pendientes y consulta los tickets que SUNAT aún procesa.
 /// </summary>
 public sealed class EnvioAutomatico(
     IServiceScopeFactory scopes, IOptions<OpcionesSunat> opciones, ILogger<EnvioAutomatico> logger)
@@ -57,6 +58,23 @@ public sealed class EnvioAutomatico(
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 logger.LogError(ex, "No se pudo procesar el envío del comprobante {Id}", id);
+            }
+        }
+
+        List<int> bajas;
+        using (var scope = scopes.CreateScope())
+            bajas = await scope.ServiceProvider.GetRequiredService<ProcesarBaja>().PendientesAsync(LotePorRonda, ct);
+
+        foreach (var id in bajas)
+        {
+            using var scope = scopes.CreateScope();
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<ProcesarBaja>().EjecutarAsync(id, soloSiVencida: true, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(ex, "No se pudo procesar la comunicación de baja {Id}", id);
             }
         }
     }

@@ -35,31 +35,50 @@ public sealed record NotaVinculada(
     int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision, string Motivo, string MotivoDescripcion,
     decimal Total, EstadoSunat Estado);
 
+/// <summary>Comunicación de baja (RA) de un comprobante y lo que respondió SUNAT.</summary>
+public sealed record BajaDetalle(
+    int Id, string Identificador, DateOnly Fecha, int ComprobanteId, string ComprobanteNumero, string Motivo,
+    EstadoBaja Estado, string? Ticket, string? Codigo, string? Descripcion, IReadOnlyList<string> Observaciones,
+    bool TieneCdr, int Intentos, DateTimeOffset? ProximoIntento, DateTimeOffset? FechaRespuesta)
+{
+    public static BajaDetalle Desde(ComunicacionBaja b) => new(
+        b.Id, b.Identificador, b.Fecha, b.ComprobanteId, b.ComprobanteNumero, b.Motivo, b.Estado, b.Ticket,
+        b.CodigoRespuesta, b.DescripcionRespuesta, b.Observaciones?.Split('\n') ?? [], b.Cdr is not null,
+        b.Intentos, b.ProximoIntento, b.FechaRespuesta);
+}
+
+/// <param name="FechaLimiteBaja">Último día para darlo de baja con una comunicación de baja; null en boletas y sus notas.</param>
+/// <param name="BajaEnCurso">Hay una comunicación de baja que SUNAT aún no resuelve.</param>
+/// <param name="Bajas">Comunicaciones de baja del comprobante, la más reciente primero.</param>
 public sealed record ComprobanteDetalle(
     int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision, string Moneda,
     TipoDocumentoIdentidad ClienteTipoDocumento, string ClienteNumeroDocumento, string ClienteRazonSocial,
     decimal TotalGravado, decimal TotalInafecto, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
-    RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas)
+    RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
+    DateOnly? FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas)
 {
-    /// <summary>Detalle con las notas de crédito y débito del comprobante, leídas de la base.</summary>
+    /// <summary>Detalle con las notas y las comunicaciones de baja del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
     {
         var notas = c.Tipo is TipoComprobante.NotaCredito or TipoComprobante.NotaDebito
             ? []
             : await db.Comprobantes.AsNoTracking().Where(n => n.ReferenciaId == c.Id).OrderBy(n => n.Id).ToListAsync(ct);
-        return Desde(c, notas);
+        var bajas = await db.Bajas.AsNoTracking().Where(b => b.ComprobanteId == c.Id).OrderByDescending(b => b.Id).ToListAsync(ct);
+        return Desde(c, notas, bajas);
     }
 
-    public static ComprobanteDetalle Desde(Comprobante c, IReadOnlyCollection<Comprobante> notas)
+    public static ComprobanteDetalle Desde(Comprobante c, IReadOnlyCollection<Comprobante> notas, IReadOnlyCollection<ComunicacionBaja>? bajas = null)
     {
-        var acreditado = notas.Where(n => n.Tipo == TipoComprobante.NotaCredito && n.Estado != EstadoSunat.Rechazado)
+        var acreditado = notas.Where(n => n.Tipo == TipoComprobante.NotaCredito && n.EstaVigente)
             .SelectMany(n => n.Lineas)
             .GroupBy(l => l.OrdenOriginal ?? 0)
             .ToDictionary(g => g.Key, g => Acreditado.Sumar(g));
-        return Desde(c, notas, acreditado);
+        return Desde(c, notas, acreditado, bajas ?? []);
     }
 
-    private static ComprobanteDetalle Desde(Comprobante c, IReadOnlyCollection<Comprobante> notas, Dictionary<int, Acreditado> acreditado) => new(
+    private static ComprobanteDetalle Desde(
+        Comprobante c, IReadOnlyCollection<Comprobante> notas, Dictionary<int, Acreditado> acreditado,
+        IReadOnlyCollection<ComunicacionBaja> bajas) => new(
         c.Id, c.Tipo, c.Numero, c.FechaEmision, c.Moneda,
         c.ClienteTipoDocumento, c.ClienteNumeroDocumento, c.ClienteRazonSocial,
         c.TotalGravado, c.TotalInafecto, c.TotalIgv, c.Total, c.Estado, c.HashFirma,
@@ -78,7 +97,8 @@ public sealed record ComprobanteDetalle(
             ? new DatosNota(refId, refTipo, refNumero, refFecha, m.Nombre, m.Codigo, m.Descripcion, c.SustentoNota ?? "")
             : null,
         notas.Select(n => new NotaVinculada(
-            n.Id, n.Tipo, n.Numero, n.FechaEmision, Motivo(n)?.Nombre ?? "", Motivo(n)?.Descripcion ?? "", n.Total, n.Estado)).ToList());
+            n.Id, n.Tipo, n.Numero, n.FechaEmision, Motivo(n)?.Nombre ?? "", Motivo(n)?.Descripcion ?? "", n.Total, n.Estado)).ToList(),
+        ComunicacionBaja.FechaLimite(c), c.BajaEnCurso, bajas.Select(BajaDetalle.Desde).ToList());
 
     private static (string Nombre, string Codigo, string Descripcion)? Motivo(Comprobante c) => c switch
     {
@@ -171,7 +191,7 @@ public static class Endpoints
                     .ToListAsync();
             })
             .WithSummary("Comprobantes emitidos, del más reciente al más antiguo")
-            .WithDescription("Filtra por estado con ?estado=Pendiente, Aceptado, Rechazado o Error.");
+            .WithDescription("Filtra por estado con ?estado=Pendiente, Aceptado, Rechazado, Error o Anulado.");
 
         api.MapGet("/{id:int}", async (int id, FacturacionDbContext db, CancellationToken ct) =>
                 await db.Comprobantes.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, ct) is { } c
@@ -253,5 +273,49 @@ public static class Endpoints
                 return Results.File(c.Cdr, "application/zip", $"R-{c.NombreArchivo(ruc)}.zip");
             })
             .WithSummary("Descargar la constancia de recepción (CDR) de SUNAT");
+
+        api.MapPost("/{id:int}/baja", async (int id, DarDeBajaSolicitud solicitud, DarDeBaja dar, CancellationToken ct) =>
+            {
+                var baja = await dar.EjecutarAsync(id, solicitud, ct);
+                return Results.Created($"/api/bajas/{baja.Id}", BajaDetalle.Desde(baja));
+            })
+            .WithSummary("Comunicar a SUNAT la baja de una factura (o de una nota de una factura) aceptada")
+            .WithDescription($"Hasta {ComunicacionBaja.PlazoDias} días calendario desde la emisión y sin notas vigentes. Crea la "
+                + "comunicación RA-AAAAMMDD-N, la firma y la envía (sendSummary). Si SUNAT resuelve el ticket enseguida, la respuesta "
+                + "ya trae el resultado; si no, queda EnProceso y el envío automático lo consulta. Las boletas no se dan de baja aquí.");
+    }
+
+    public static void MapBajas(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/bajas").WithTags("Comunicaciones de baja");
+
+        api.MapGet("/{id:int}", async (int id, FacturacionDbContext db) =>
+                await db.Bajas.AsNoTracking().SingleOrDefaultAsync(b => b.Id == id) is { } b
+                    ? Results.Ok(BajaDetalle.Desde(b))
+                    : Results.NotFound())
+            .WithSummary("Detalle de una comunicación de baja");
+
+        api.MapPost("/{id:int}/procesar", async (int id, ProcesarBaja procesar, CancellationToken ct) =>
+                BajaDetalle.Desde(await procesar.EjecutarAsync(id, ct: ct)))
+            .WithSummary("Enviar ahora la comunicación pendiente, o consultar su ticket en SUNAT")
+            .WithDescription("Avanza un paso sin esperar al envío automático: sendSummary si está Pendiente, getStatus si está EnProceso.");
+
+        api.MapGet("/{id:int}/xml", async (int id, FacturacionDbContext db) =>
+            {
+                var b = await db.Bajas.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+                if (b?.XmlFirmado is null) return Results.NotFound();
+                var ruc = await db.Emisores.Select(e => e.Ruc).SingleAsync();
+                return Results.File(Encoding.UTF8.GetBytes(b.XmlFirmado), "application/xml", $"{b.NombreArchivo(ruc)}.xml");
+            })
+            .WithSummary("Descargar el XML firmado de la comunicación de baja");
+
+        api.MapGet("/{id:int}/cdr", async (int id, FacturacionDbContext db) =>
+            {
+                var b = await db.Bajas.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+                if (b?.Cdr is null) return Results.NotFound();
+                var ruc = await db.Emisores.Select(e => e.Ruc).SingleAsync();
+                return Results.File(b.Cdr, "application/zip", $"R-{b.NombreArchivo(ruc)}.zip");
+            })
+            .WithSummary("Descargar la constancia de SUNAT de la comunicación de baja");
     }
 }

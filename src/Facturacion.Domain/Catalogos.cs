@@ -60,6 +60,8 @@ public enum EstadoSunat
     Rechazado,
     /// <summary>SUNAT no lo recibió y reintentar no sirve: hay que revisarlo a mano.</summary>
     Error,
+    /// <summary>Estuvo aceptado y SUNAT aceptó su comunicación de baja: ya no tiene valor tributario.</summary>
+    Anulado,
 }
 
 public static class Catalogos

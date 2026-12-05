@@ -15,8 +15,8 @@ public sealed record EmitirNotaDebitoSolicitud(
 
 /// <summary>
 /// Caso de uso: emitir una nota de débito sobre una factura o boleta aceptada.
-/// Bloquea solo la serie de la nota: un débito no consume saldo del original, así que dos
-/// notas simultáneas sobre el mismo comprobante no compiten por nada.
+/// Bloquea la serie de la nota y el comprobante original: un débito no consume saldo, pero no
+/// debe cruzarse con una comunicación de baja del mismo comprobante.
 /// </summary>
 public sealed class EmitirNotaDebito(
     IFacturacionDbContext db,
@@ -29,6 +29,8 @@ public sealed class EmitirNotaDebito(
         var codigoSerie = await SeriesDeNotas.ResolverAsync(db, comprobanteId, TipoComprobante.NotaDebito, solicitud.Serie, ct);
         return await db.ConSerieBloqueadaAsync(codigoSerie, async serie =>
         {
+            // El original se bloquea para que una comunicación de baja simultánea vea esta nota (o la nota vea la baja).
+            await db.BloquearComprobanteAsync(comprobanteId, ct);
             var original = await db.Comprobantes.SingleOrDefaultAsync(c => c.Id == comprobanteId, ct)
                 ?? throw new DomainException($"El comprobante {comprobanteId} no existe.");
 

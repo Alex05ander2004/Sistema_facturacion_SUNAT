@@ -37,6 +37,7 @@ app.MapHealthChecks("/health").AllowAnonymous();
 app.MapSesiones();
 app.MapCatalogos();
 app.MapComprobantes();
+app.MapBajas();
 
 if (app.Configuration.GetValue("BaseDeDatos:MigrarAlIniciar", false))
 {

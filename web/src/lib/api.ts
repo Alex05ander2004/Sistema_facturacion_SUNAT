@@ -17,7 +17,9 @@ export type Afectacion = "Gravado" | "Inafecto";
 /** Catálogo 09 de SUNAT, los motivos que el sistema emite. */
 export type MotivoNota = "AnulacionOperacion" | "AnulacionErrorRuc" | "DevolucionTotal" | "DevolucionPorItem";
 export type TipoDocumento = "SinDocumento" | "Dni" | "Ruc";
-export type EstadoSunat = "Pendiente" | "Aceptado" | "Rechazado" | "Error";
+export type EstadoSunat = "Pendiente" | "Aceptado" | "Rechazado" | "Error" | "Anulado";
+/** Estado de una comunicación de baja: se envía, SUNAT da un ticket y luego responde. */
+export type EstadoBaja = "Pendiente" | "EnProceso" | "Aceptada" | "Rechazada" | "Error";
 
 export interface Emisor {
   ruc: string;
@@ -134,6 +136,31 @@ export interface ComprobanteDetalle {
   nota: DatosNota | null;
   /** En facturas y boletas: sus notas de crédito y débito. */
   notas: NotaVinculada[];
+  /** Último día para darlo de baja; null en boletas y sus notas, que no se dan de baja así. */
+  fechaLimiteBaja: string | null;
+  /** Hay una comunicación de baja que SUNAT aún no resuelve. */
+  bajaEnCurso: boolean;
+  /** Comunicaciones de baja, la más reciente primero. */
+  bajas: BajaDetalle[];
+}
+
+/** Comunicación de baja (RA-AAAAMMDD-N) de un comprobante. */
+export interface BajaDetalle {
+  id: number;
+  identificador: string;
+  fecha: string;
+  comprobanteId: number;
+  comprobanteNumero: string;
+  motivo: string;
+  estado: EstadoBaja;
+  ticket: string | null;
+  codigo: string | null;
+  descripcion: string | null;
+  observaciones: string[];
+  tieneCdr: boolean;
+  intentos: number;
+  proximoIntento: string | null;
+  fechaRespuesta: string | null;
 }
 
 /** Error que la API devolvió con un motivo legible (ProblemDetails.title). */
@@ -242,6 +269,9 @@ export const api = {
       `/api/comprobantes/${id}/consultar-cdr`,
       { method: "POST" },
     ),
+  darDeBaja: (id: number, motivo: string) =>
+    pedir<BajaDetalle>(`/api/comprobantes/${id}/baja`, { method: "POST", body: JSON.stringify({ motivo }) }),
+  procesarBaja: (id: number) => pedir<BajaDetalle>(`/api/bajas/${id}/procesar`, { method: "POST" }),
   crearCliente: (cuerpo: Omit<Cliente, "id">) =>
     pedir<Cliente>("/api/clientes", { method: "POST", body: JSON.stringify(cuerpo) }),
   crearProducto: (cuerpo: { codigo: string; descripcion: string; unidadMedida: string; valorUnitario: number }) =>

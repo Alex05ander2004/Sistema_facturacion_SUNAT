@@ -41,6 +41,8 @@ public sealed class ApiDePrueba : WebApplicationFactory<Program>, IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _postgres.StartAsync();
+        // La primera consulta del ticket va enseguida: la SUNAT falsa responde al momento.
+        DarDeBaja.EsperaPrimeraConsulta = TimeSpan.Zero;
         // Crear el cliente arranca la API: aplica migraciones, siembra datos y crea el administrador.
         CreateClient().Dispose();
     }
@@ -138,8 +140,37 @@ public sealed class SunatFalsa : IClienteSunat
         return Task.FromResult(ResponderConsulta($"{serie}-{correlativo}"));
     }
 
+    private int _tickets;
+    private readonly ConcurrentDictionary<string, string> _archivoDelTicket = new();
+
+    /// <summary>Archivos enviados con sendSummary (comunicaciones de baja).</summary>
+    public ConcurrentBag<string> Resumenes { get; } = [];
+    /// <summary>Respuesta a sendSummary; recibe el nombre del archivo. Por defecto, un ticket nuevo.</summary>
+    public Func<string, ResultadoResumen>? ResponderResumen { get; set; }
+    /// <summary>Respuesta a getStatus; recibe la comunicación (RA-AAAAMMDD-N). Por defecto, aceptada.</summary>
+    public Func<string, ResultadoEnvio> ResponderTicket { get; set; } = BajaAceptada;
+
+    public static ResultadoEnvio BajaAceptada(string ra) =>
+        ResultadoEnvio.DesdeCdr("0", $"La Comunicacion de baja {ra}, ha sido aceptada", [], [4, 5, 6]) with { Referencia = ra };
+
+    public Task<ResultadoResumen> EnviarResumenAsync(string nombreArchivo, string xmlFirmado, CancellationToken ct = default)
+    {
+        Resumenes.Add(nombreArchivo);
+        if (ResponderResumen is { } responder) return Task.FromResult(responder(nombreArchivo));
+        var ticket = $"T{Interlocked.Increment(ref _tickets)}";
+        // 20000000001-RA-20261205-1 -> RA-20261205-1
+        _archivoDelTicket[ticket] = nombreArchivo[(nombreArchivo.IndexOf('-') + 1)..];
+        return Task.FromResult(new ResultadoResumen(ticket, null));
+    }
+
+    public Task<ResultadoEnvio> ConsultarTicketAsync(string ticket, CancellationToken ct = default) =>
+        Task.FromResult(ResponderTicket(_archivoDelTicket.GetValueOrDefault(ticket, "?")));
+
     public void Reiniciar()
     {
+        Resumenes.Clear();
+        ResponderResumen = null;
+        ResponderTicket = BajaAceptada;
         Consultas.Clear();
         ResponderConsulta = NoExiste;
         Interlocked.Exchange(ref _envios, 0);

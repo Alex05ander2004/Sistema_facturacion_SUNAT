@@ -104,6 +104,100 @@ public sealed partial class ClienteSunat(HttpClient http, IOptions<OpcionesSunat
         }
     }
 
+    public async Task<ResultadoResumen> EnviarResumenAsync(string nombreArchivo, string xmlFirmado, CancellationToken ct = default)
+    {
+        var o = opciones.Value;
+        var operacion = new XElement(Ser + "sendSummary",
+            new XElement("fileName", $"{nombreArchivo}.zip"),
+            new XElement("contentFile", Convert.ToBase64String(Comprimir(nombreArchivo, xmlFirmado))));
+
+        using var solicitud = Solicitud(o.Url, "urn:sendSummary", operacion);
+        try
+        {
+            using var respuesta = await http.SendAsync(solicitud, ct);
+            var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
+            var resultado = InterpretarResumen(cuerpo)
+                ?? new ResultadoResumen(null, ResultadoEnvio.SinRespuesta(
+                    $"SUNAT respondió HTTP {(int)respuesta.StatusCode} sin un mensaje reconocible."));
+            logger.LogInformation("Envío de {Archivo} a SUNAT: ticket {Ticket} {Codigo} {Descripcion}",
+                nombreArchivo, resultado.Ticket, resultado.Falla?.Codigo, resultado.Falla?.Descripcion);
+            return resultado;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or XmlException or FormatException
+                                       || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            logger.LogWarning(ex, "No se pudo enviar {Archivo} a SUNAT", nombreArchivo);
+            return new ResultadoResumen(null, ResultadoEnvio.SinRespuesta(ex is TaskCanceledException
+                ? $"SUNAT no respondió en {o.TimeoutSegundos} segundos."
+                : ex.Message));
+        }
+    }
+
+    public async Task<ResultadoEnvio> ConsultarTicketAsync(string ticket, CancellationToken ct = default)
+    {
+        var o = opciones.Value;
+        using var solicitud = Solicitud(o.Url, "urn:getStatus", new XElement(Ser + "getStatus", new XElement("ticket", ticket)));
+        try
+        {
+            using var respuesta = await http.SendAsync(solicitud, ct);
+            var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
+            var resultado = InterpretarTicket(cuerpo)
+                ?? ResultadoEnvio.SinRespuesta($"SUNAT respondió HTTP {(int)respuesta.StatusCode} sin un mensaje reconocible.");
+            logger.LogInformation("Consulta del ticket {Ticket}: {Tipo} {Codigo} {Descripcion}",
+                ticket, resultado.Tipo, resultado.Codigo, resultado.Descripcion);
+            return resultado;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or XmlException or InvalidDataException or FormatException
+                                       || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            logger.LogWarning(ex, "No se pudo consultar el ticket {Ticket}", ticket);
+            return ResultadoEnvio.SinRespuesta(ex is TaskCanceledException
+                ? $"SUNAT no respondió en {o.TimeoutSegundos} segundos."
+                : ex.Message);
+        }
+    }
+
+    /// <summary>Código con que getStatus indica que SUNAT todavía procesa el ticket.</summary>
+    public const string TicketEnProceso = "98";
+
+    /// <summary>Respuesta de sendSummary: el ticket, o un Fault con el código de error. Null si no es ninguno.</summary>
+    public static ResultadoResumen? InterpretarResumen(string cuerpoSoap)
+    {
+        if (string.IsNullOrWhiteSpace(cuerpoSoap) || !cuerpoSoap.TrimStart().StartsWith('<')) return null;
+        var doc = XDocument.Parse(cuerpoSoap);
+        var ticket = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "ticket")?.Value.Trim();
+        if (!string.IsNullOrEmpty(ticket)) return new ResultadoResumen(ticket, null);
+        return Interpretar(cuerpoSoap) is { } falla ? new ResultadoResumen(null, falla) : null;
+    }
+
+    /// <summary>
+    /// Respuesta de getStatus: status con statusCode (0 procesado, 98 en proceso, 99 procesado con errores)
+    /// y, al terminar, el CDR en content. También acepta un Fault. Null si no es ninguno.
+    /// </summary>
+    public static ResultadoEnvio? InterpretarTicket(string cuerpoSoap)
+    {
+        if (string.IsNullOrWhiteSpace(cuerpoSoap) || !cuerpoSoap.TrimStart().StartsWith('<')) return null;
+        var doc = XDocument.Parse(cuerpoSoap);
+        var estado = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "status");
+        if (estado is not null)
+        {
+            string? Hijo(string nombre) => estado.Elements().FirstOrDefault(e => e.Name.LocalName == nombre)?.Value.Trim();
+            var codigo = Hijo("statusCode");
+            var contenido = Hijo("content");
+            if (codigo == TicketEnProceso)
+                return new ResultadoEnvio(TipoResultadoEnvio.FalloTemporal, codigo, "SUNAT aún procesa el ticket.", [], null);
+            if (!string.IsNullOrEmpty(contenido))
+                return LeerCdr(Convert.FromBase64String(contenido));
+            return codigo == "99"
+                ? ResultadoEnvio.DesdeFalla("99", "SUNAT procesó el ticket con errores y no devolvió la constancia.") with { Tipo = TipoResultadoEnvio.Error }
+                : ResultadoEnvio.SinRespuesta($"SUNAT respondió el estado {codigo} sin constancia.");
+        }
+
+        if (Interpretar(cuerpoSoap) is not { } falla) return null;
+        // 0127: el ticket no existe. Volver a preguntar no lo hará aparecer.
+        return falla.Codigo == "0127" || falla.Codigo == "127" ? falla with { Tipo = TipoResultadoEnvio.Error } : falla;
+    }
+
     public const string ErrorCredencialesConsulta =
         "SUNAT rechazó el usuario o la clave SOL. La consulta de CDR solo existe en producción y necesita credenciales SOL reales.";
 

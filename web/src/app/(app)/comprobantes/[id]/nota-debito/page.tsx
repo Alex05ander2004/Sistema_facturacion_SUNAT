@@ -46,7 +46,9 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota-deb
         <p className="text-texto-suave">La nota cobra conceptos que se suman a este comprobante; el original no se modifica.</p>
       </header>
 
-      {c.estado !== "Aceptado" ? (
+      {c.bajaEnCurso ? (
+        <Aviso>{c.numero} tiene una comunicación de baja en curso; no admite notas mientras SUNAT no la resuelva.</Aviso>
+      ) : c.estado !== "Aceptado" ? (
         <Aviso>
           Solo se emite una nota sobre un comprobante aceptado por SUNAT. {c.numero} está{" "}
           {ESTADOS[c.estado].etiqueta.toLowerCase()}.

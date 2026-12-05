@@ -217,6 +217,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
                     EstadoSunat.Aceptado => ("Aceptado por SUNAT", Colors.Green.Darken2),
                     EstadoSunat.Pendiente => ("Pendiente de envío a SUNAT", Colors.Orange.Darken2),
                     EstadoSunat.Rechazado => ("RECHAZADO POR SUNAT: sin valor tributario", Colors.Red.Darken2),
+                    EstadoSunat.Anulado => ("DADO DE BAJA ANTE SUNAT: sin valor tributario", Colors.Red.Darken2),
                     _ => ("NO RECIBIDO POR SUNAT: sin valor tributario", Colors.Red.Darken2),
                 };
                 col.Item().Text(estado).Bold().FontColor(color);

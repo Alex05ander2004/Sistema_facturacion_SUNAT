@@ -13,6 +13,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
     public DbSet<Serie> Series => Set<Serie>();
     public DbSet<Comprobante> Comprobantes => Set<Comprobante>();
     public DbSet<Usuario> Usuarios => Set<Usuario>();
+    public DbSet<ComunicacionBaja> Bajas => Set<ComunicacionBaja>();
 
     public async Task<T> ConSerieBloqueadaAsync<T>(
         string codigoSerie, Func<Serie, Task<T>> operacion, CancellationToken ct = default)
@@ -51,6 +52,18 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             throw new InvalidOperationException("El bloqueo de un comprobante solo dura dentro de una transacción.");
         await Database.ExecuteSqlAsync($"SELECT 1 FROM comprobantes WHERE \"Id\" = {id} FOR UPDATE", ct);
     }
+
+    public async Task BloquearBajasDelDiaAsync(DateOnly fecha, CancellationToken ct = default)
+    {
+        if (Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El bloqueo de la numeración de bajas solo dura dentro de una transacción.");
+        // Bloqueo consultivo de PostgreSQL, propio de esa fecha: se libera solo al terminar la transacción.
+        long clave = ClaveBloqueoBajas + fecha.DayNumber;
+        await Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({clave})", ct);
+    }
+
+    /// <summary>Separa estas claves de bloqueo de cualquier otra que se use en la base.</summary>
+    private const long ClaveBloqueoBajas = 0x5241_0000_0000; // "RA"
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -113,6 +126,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             // Segunda defensa: aunque fallara el control de concurrencia, la base no acepta números repetidos.
             e.HasIndex(x => new { x.Serie, x.Correlativo }).IsUnique();
             e.Ignore(x => x.Numero);
+            e.Ignore(x => x.EstaVigente);
             e.Property(x => x.CodigoRespuestaSunat).HasMaxLength(10);
             e.Property(x => x.DescripcionRespuestaSunat).HasMaxLength(1000);
             // Para que el envío automático encuentre rápido lo pendiente.
@@ -139,6 +153,26 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
                 // Se guarda el código del catálogo 07 (10, 30). La migración marca como gravadas las líneas anteriores.
             });
             e.Navigation(x => x.Lineas).HasField("_lineas");
+        });
+
+        b.Entity<ComunicacionBaja>(e =>
+        {
+            e.ToTable("comunicaciones_baja");
+            // El identificador RA-AAAAMMDD-N no se repite: la base lo garantiza aunque fallara el bloqueo.
+            e.HasIndex(x => new { x.Fecha, x.Correlativo }).IsUnique();
+            e.HasOne<Comprobante>().WithMany().HasForeignKey(x => x.ComprobanteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.ComprobanteId);
+            e.Property(x => x.ComprobanteTipo);
+            e.Property(x => x.ComprobanteSerie).HasMaxLength(4).IsFixedLength();
+            e.Property(x => x.Motivo).HasMaxLength(ComunicacionBaja.LargoMaximoMotivo);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Ticket).HasMaxLength(50);
+            e.Property(x => x.CodigoRespuesta).HasMaxLength(10);
+            e.Property(x => x.DescripcionRespuesta).HasMaxLength(1000);
+            e.HasIndex(x => new { x.Estado, x.ProximoIntento });
+            e.Ignore(x => x.Identificador);
+            e.Ignore(x => x.ComprobanteNumero);
+            e.Ignore(x => x.EnCurso);
         });
     }
 }

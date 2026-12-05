@@ -5,12 +5,12 @@ import { api, type EstadoSunat as Estado } from "@/lib/api";
 import { ESTADOS, formatoCredito, formatoFecha, formatoSoles, TIPOS_COMPROBANTE } from "@/lib/formato";
 
 const TAMANO = 20;
-const FILTROS: (Estado | undefined)[] = [undefined, "Pendiente", "Aceptado", "Rechazado", "Error"];
+const FILTROS: (Estado | undefined)[] = [undefined, "Pendiente", "Aceptado", "Rechazado", "Error", "Anulado"];
 
 export default function Comprobantes({ searchParams }: PageProps<"/">) {
   return (
     <>
-      <Encabezado titulo="Comprobantes" descripcion="Facturas, boletas y notas de crédito emitidas, de la más reciente a la más antigua.">
+      <Encabezado titulo="Comprobantes" descripcion="Facturas, boletas y notas emitidas, de la más reciente a la más antigua.">
         <Link href="/emitir" className="boton">
           Emitir comprobante
         </Link>
@@ -102,7 +102,12 @@ async function Lista({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                   <td className="max-w-64 truncate" title={c.cliente}>
                     {c.cliente}
                   </td>
-                  {c.tipo === "NotaCredito" ? (
+                  {c.estado === "Anulado" ? (
+                    <td className="monto text-right whitespace-nowrap text-texto-suave line-through">
+                      <span className="sr-only">Dado de baja, era </span>
+                      {c.tipo === "NotaCredito" ? formatoCredito(c.total) : formatoSoles(c.total)}
+                    </td>
+                  ) : c.tipo === "NotaCredito" ? (
                     <td className="monto text-right font-semibold whitespace-nowrap text-numeradora">
                       <span className="sr-only">Crédito de </span>
                       {formatoCredito(c.total)}

@@ -1,6 +1,6 @@
 /** Formatos y textos compartidos por servidor y cliente. */
 
-export type Estado = "Pendiente" | "Aceptado" | "Rechazado" | "Error";
+export type Estado = "Pendiente" | "Aceptado" | "Rechazado" | "Error" | "Anulado";
 
 const soles = new Intl.NumberFormat("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -34,6 +34,11 @@ export const ESTADOS: Record<Estado, { etiqueta: string; clase: string; ayuda: s
     etiqueta: "Error",
     clase: "border-error/45 bg-error/8 text-error",
     ayuda: "SUNAT no lo recibió. Requiere revisión.",
+  },
+  Anulado: {
+    etiqueta: "De baja",
+    clase: "border-dashed border-numeradora/60 bg-transparent text-numeradora",
+    ayuda: "SUNAT aceptó su comunicación de baja: ya no tiene valor tributario.",
   },
 };
 
@@ -112,3 +117,20 @@ export const TASA_IGV = 0.18;
 
 /** Redondeo comercial a 2 decimales (el punto medio sube), como el backend y SUNAT. */
 export const redondear = (valor: number) => Math.round((valor + Number.EPSILON) * 100) / 100;
+
+/** Fecha de hoy en Perú como "2026-12-05": la que usa SUNAT para los plazos. */
+export const hoyEnLima = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date(),
+  );
+
+export const ESTADOS_BAJA: Record<
+  "Pendiente" | "EnProceso" | "Aceptada" | "Rechazada" | "Error",
+  { etiqueta: string; clase: string }
+> = {
+  Pendiente: { etiqueta: "Por enviar", clase: "text-pendiente" },
+  EnProceso: { etiqueta: "SUNAT la procesa", clase: "text-pendiente" },
+  Aceptada: { etiqueta: "Aceptada", clase: "text-aceptado" },
+  Rechazada: { etiqueta: "Rechazada", clase: "text-rechazado" },
+  Error: { etiqueta: "No se completó", clase: "text-error" },
+};

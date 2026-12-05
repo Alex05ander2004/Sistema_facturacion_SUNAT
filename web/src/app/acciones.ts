@@ -172,6 +172,29 @@ export async function emitirNotaDebito(solicitud: SolicitudNotaDebito): Promise<
   redirect(`/comprobantes/${id}`);
 }
 
+/** Comunica la baja a SUNAT y vuelve al comprobante, donde se ve la respuesta. */
+export async function darDeBaja(comprobanteId: number, motivoBaja: string): Promise<Resultado> {
+  try {
+    await api.darDeBaja(comprobanteId, motivoBaja);
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+  redirect(`/comprobantes/${comprobanteId}`);
+}
+
+/** Envía la comunicación pendiente o pregunta a SUNAT por su ticket. */
+export async function procesarBaja(id: number): Promise<Resultado> {
+  try {
+    const b = await api.procesarBaja(id);
+    refresh();
+    return b.estado === "EnProceso"
+      ? { ok: "SUNAT todavía la está procesando. Vuelve a consultar en un momento." }
+      : { ok: `Comunicación ${b.identificador}: ${b.descripcion ?? b.estado}` };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
+
 export async function crearCliente(_: Resultado, datos: FormData): Promise<Resultado> {
   const tipoDocumento = String(datos.get("tipoDocumento")) as TipoDocumento;
   try {

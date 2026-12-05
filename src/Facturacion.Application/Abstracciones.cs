@@ -11,6 +11,7 @@ public interface IFacturacionDbContext
     DbSet<Serie> Series { get; }
     DbSet<Comprobante> Comprobantes { get; }
     DbSet<Usuario> Usuarios { get; }
+    DbSet<ComunicacionBaja> Bajas { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 
@@ -29,6 +30,12 @@ public interface IFacturacionDbContext
 
     /// <summary>Bloquea la fila del comprobante hasta el fin de la transacción en curso.</summary>
     Task BloquearComprobanteAsync(int id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Bloquea, hasta el fin de la transacción en curso, la numeración de las comunicaciones de baja de esa fecha:
+    /// dos bajas simultáneas nunca toman el mismo correlativo.
+    /// </summary>
+    Task BloquearBajasDelDiaAsync(DateOnly fecha, CancellationToken ct = default);
 }
 
 /// <summary>Genera el XML UBL 2.1 del comprobante, todavía sin firmar.</summary>
@@ -43,6 +50,12 @@ public sealed record XmlFirmado(string Xml, string Hash);
 public interface IFirmadorXml
 {
     XmlFirmado Firmar(string xml);
+}
+
+/// <summary>Genera el XML VoidedDocuments de una comunicación de baja, todavía sin firmar.</summary>
+public interface IGeneradorXmlBaja
+{
+    string Generar(ComunicacionBaja baja, Emisor emisor);
 }
 
 /// <summary>Arma la representación impresa (PDF) del comprobante, con su código QR.</summary>
@@ -72,7 +85,22 @@ public interface IClienteSunat
     /// si existe. Tampoco lanza por errores de red o de SUNAT.
     /// </summary>
     Task<ResultadoConsulta> ConsultarCdrAsync(string ruc, TipoComprobante tipo, string serie, int correlativo, CancellationToken ct = default);
+
+    /// <summary>
+    /// Envía un resumen o una comunicación de baja (sendSummary). SUNAT no la procesa al momento:
+    /// devuelve un ticket para consultar luego, o la falla si no la recibió.
+    /// </summary>
+    Task<ResultadoResumen> EnviarResumenAsync(string nombreArchivo, string xmlFirmado, CancellationToken ct = default);
+
+    /// <summary>
+    /// Pregunta por un ticket (getStatus). Devuelve el CDR leído si SUNAT terminó; si sigue procesando,
+    /// un <see cref="TipoResultadoEnvio.FalloTemporal"/> con código 98.
+    /// </summary>
+    Task<ResultadoEnvio> ConsultarTicketAsync(string ticket, CancellationToken ct = default);
 }
+
+/// <summary>Respuesta de sendSummary: el ticket si SUNAT recibió el archivo; si no, la falla.</summary>
+public sealed record ResultadoResumen(string? Ticket, ResultadoEnvio? Falla);
 
 /// <summary>Calcula y verifica hashes de contraseña (lento a propósito, con sal).</summary>
 public interface IHasherClaves
