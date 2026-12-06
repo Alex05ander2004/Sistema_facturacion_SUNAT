@@ -8,6 +8,10 @@ API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IG
 
 Para probarlo sin instalar nada más que Docker, ver [Demo en un comando](#demo-en-un-comando).
 
+![Recorrido de 40 segundos: ingresar, emitir una factura con un producto de regalo, ver que SUNAT la acepta y emitir una nota de crédito que devuelve parte de la venta](docs/capturas/demo.gif)
+
+En 40 segundos: se ingresa con la cuenta de demostración, se emite una factura con un café de regalo, el servicio beta de SUNAT la acepta, y una nota de crédito devuelve una de las tres horas de servicio y rebaja el saldo.
+
 ![Panel de inicio: cuadre del día y del mes, ventas de los últimos 30 días y lo que falta atender](docs/capturas/panel.png)
 
 <table>
