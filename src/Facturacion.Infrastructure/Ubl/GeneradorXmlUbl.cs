@@ -7,7 +7,8 @@ namespace Facturacion.Infrastructure.Ubl;
 
 /// <summary>
 /// Arma el XML UBL 2.1 de factura, boleta, nota de crédito o nota de débito según las guías de SUNAT.
-/// Cubre ventas internas (catálogo 51: 0101) con líneas gravadas (catálogo 07: 10), exoneradas (20) o inafectas (30).
+/// Cubre ventas internas (catálogo 51: 0101) con líneas gravadas (catálogo 07: 10), exoneradas (20) o inafectas (30),
+/// y líneas entregadas gratis como bonificación (15, 21 o 31).
 /// </summary>
 public sealed class GeneradorXmlUbl : IGeneradorXml
 {
@@ -54,6 +55,9 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
                 new XAttribute("languageLocaleID", "1000"), new XCData(MontoEnLetras.Convertir(c.Total, Monedas.EnLetras(c.Moneda)))),
             c.SujetoADetraccion
                 ? new XElement(Cbc + "Note", new XAttribute("languageLocaleID", Detracciones.CodigoLeyenda), Detracciones.Leyenda)
+                : null,
+            c.EsGratuito
+                ? new XElement(Cbc + "Note", new XAttribute("languageLocaleID", Catalogos.CodigoLeyendaGratuita), Catalogos.LeyendaGratuita)
                 : null,
             new XElement(Cbc + "DocumentCurrencyCode", moneda),
 
@@ -185,33 +189,34 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
     }
 
     /// <summary>
-    /// Impuestos del documento: un subtotal por tributo presente (IGV, exonerado, inafecto). Si no hay
-    /// ninguna línea exonerada ni inafecta, el de IGV va aunque sea cero.
+    /// Impuestos del documento: un subtotal por tributo presente (IGV, exonerado, inafecto, gratuito). Si no hay
+    /// ninguna otra operación, el de IGV va aunque sea cero. El IGV de lo entregado gratis va en su subtotal
+    /// pero no en el impuesto total: no se cobra.
     /// </summary>
     private static XElement TotalImpuestosDocumento(Comprobante c, string moneda) =>
         new(Cac + "TaxTotal",
             Monto("TaxAmount", c.TotalIgv, moneda),
-            c.TotalGravado > 0 || c.TotalExonerado + c.TotalInafecto == 0
-                ? Subtotal(c.TotalGravado, c.TotalIgv, moneda, Afectacion.Gravado, null)
+            c.TotalGravado > 0 || c.TotalExonerado + c.TotalInafecto + c.TotalGratuito == 0
+                ? Subtotal(c.TotalGravado, c.TotalIgv, moneda, Afectacion.Gravado.Tributo())
                 : null,
-            c.TotalExonerado > 0 ? Subtotal(c.TotalExonerado, 0m, moneda, Afectacion.Exonerado, null) : null,
-            c.TotalInafecto > 0 ? Subtotal(c.TotalInafecto, 0m, moneda, Afectacion.Inafecto, null) : null);
+            c.TotalExonerado > 0 ? Subtotal(c.TotalExonerado, 0m, moneda, Afectacion.Exonerado.Tributo()) : null,
+            c.TotalInafecto > 0 ? Subtotal(c.TotalInafecto, 0m, moneda, Afectacion.Inafecto.Tributo()) : null,
+            c.TotalGratuito > 0 ? Subtotal(c.TotalGratuito, c.IgvGratuito, moneda, Catalogos.TributoGratuito) : null);
 
-    private static XElement Subtotal(decimal baseImponible, decimal impuesto, string moneda, Afectacion afectacion, decimal? porcentaje)
-    {
-        var (id, nombre, tipo) = afectacion.Tributo();
-        return new XElement(Cac + "TaxSubtotal",
+    /// <param name="linea">En la línea van la tasa y el código del catálogo 07; en el documento no.</param>
+    private static XElement Subtotal(
+        decimal baseImponible, decimal impuesto, string moneda, (string Id, string Nombre, string Tipo) tributo,
+        (decimal Porcentaje, string Codigo)? linea = null) =>
+        new(Cac + "TaxSubtotal",
             Monto("TaxableAmount", baseImponible, moneda),
             Monto("TaxAmount", impuesto, moneda),
             new XElement(Cac + "TaxCategory",
-                porcentaje is null ? null : new XElement(Cbc + "Percent", Numero(porcentaje.Value * 100)),
-                // En la línea, catálogo 07; en el documento no va.
-                porcentaje is null ? null : new XElement(Cbc + "TaxExemptionReasonCode", afectacion.Codigo()),
+                linea is { } l ? new XElement(Cbc + "Percent", Numero(l.Porcentaje * 100)) : null,
+                linea is { } l2 ? new XElement(Cbc + "TaxExemptionReasonCode", l2.Codigo) : null,
                 new XElement(Cac + "TaxScheme",
-                    new XElement(Cbc + "ID", id),
-                    new XElement(Cbc + "Name", nombre),
-                    new XElement(Cbc + "TaxTypeCode", tipo))));
-    }
+                    new XElement(Cbc + "ID", tributo.Id),
+                    new XElement(Cbc + "Name", tributo.Nombre),
+                    new XElement(Cbc + "TaxTypeCode", tributo.Tipo))));
 
     private static XElement Linea(ComprobanteLinea l, string moneda, TipoComprobante tipo)
     {
@@ -225,22 +230,27 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
         return new(Cac + linea,
             new XElement(Cbc + "ID", l.Orden),
             new XElement(Cbc + cantidad, new XAttribute("unitCode", l.UnidadMedida), Numero(l.Cantidad)),
+            // Gratis: el valor de venta es el referencial, y el precio que se cobra, cero.
             Monto("LineExtensionAmount", l.ValorVenta, moneda),
             new XElement(Cac + "PricingReference",
                 new XElement(Cac + "AlternativeConditionPrice",
-                    Monto("PriceAmount", l.PrecioUnitario, moneda),
-                    // Catálogo 16, 01: precio unitario con IGV.
-                    new XElement(Cbc + "PriceTypeCode", "01"))),
+                    l.Gratuita
+                        ? Monto("PriceAmount", l.ValorUnitario, moneda, decimales: 4)
+                        : Monto("PriceAmount", l.PrecioUnitario, moneda),
+                    // Catálogo 16: 01, precio unitario con IGV; 02, valor referencial de lo entregado gratis.
+                    new XElement(Cbc + "PriceTypeCode", l.Gratuita ? Catalogos.PrecioReferencialGratuito : "01"))),
             new XElement(Cac + "TaxTotal",
                 Monto("TaxAmount", l.Igv, moneda),
-                Subtotal(l.ValorVenta, l.Igv, moneda, l.Afectacion, gravado ? Montos.TasaIgv : 0m)),
+                Subtotal(l.ValorVenta, l.Igv, moneda,
+                    l.Gratuita ? Catalogos.TributoGratuito : l.Afectacion.Tributo(),
+                    (gravado ? Montos.TasaIgv : 0m, l.CodigoAfectacion))),
             new XElement(Cac + "Item",
                 new XElement(Cbc + "Description", new XCData(l.Descripcion)),
                 // Un concepto de nota de débito no es un producto del catálogo: no lleva código.
                 string.IsNullOrEmpty(l.CodigoProducto)
                     ? null
                     : new XElement(Cac + "SellersItemIdentification", new XElement(Cbc + "ID", l.CodigoProducto))),
-            new XElement(Cac + "Price", Monto("PriceAmount", l.ValorUnitario, moneda, decimales: 4)));
+            new XElement(Cac + "Price", Monto("PriceAmount", l.Gratuita ? 0m : l.ValorUnitario, moneda, decimales: 4)));
     }
 
     private static XElement Monto(string nombre, decimal valor, string moneda, int decimales = 2) =>

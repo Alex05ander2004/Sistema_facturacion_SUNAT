@@ -3,7 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Facturacion.Application;
 
-public sealed record ItemSolicitud(int ProductoId, decimal Cantidad);
+/// <param name="Gratuita">Se entrega gratis, como bonificación: va con su valor referencial y no se cobra.</param>
+public sealed record ItemSolicitud(int ProductoId, decimal Cantidad, bool Gratuita = false);
 
 public sealed record CuotaSolicitud(decimal Monto, DateOnly Vencimiento);
 
@@ -48,7 +49,7 @@ public sealed class EmitirComprobante(
 
         var items = solicitud.Items
             .Select(i => productos.TryGetValue(i.ProductoId, out var p)
-                ? (p, i.Cantidad)
+                ? (p, i.Cantidad, i.Gratuita)
                 : throw new DomainException($"El producto {i.ProductoId} no existe."))
             .ToList();
 

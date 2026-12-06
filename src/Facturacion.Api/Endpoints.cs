@@ -22,10 +22,13 @@ public sealed record ComprobanteResumen(
 /// <param name="Acreditado">En una factura o boleta: cantidad ya devuelta con notas de crédito no rechazadas.</param>
 /// <param name="ValorAcreditado">Valor de venta ya acreditado de la línea (sin IGV).</param>
 /// <param name="IgvAcreditado">IGV ya acreditado de la línea.</param>
+/// <param name="Gratuita">Se entregó gratis: valor de venta e IGV son referenciales y no se cobran.</param>
+/// <param name="CodigoAfectacion">Catálogo 07: 10, 20 o 30; si es gratuita, 15, 21 o 31.</param>
 public sealed record LineaDetalle(
     int Orden, string Codigo, string Descripcion, string UnidadMedida, decimal Cantidad,
     decimal ValorUnitario, decimal PrecioUnitario, decimal ValorVenta, decimal Igv,
-    decimal Acreditado, decimal ValorAcreditado, decimal IgvAcreditado, Afectacion Afectacion);
+    decimal Acreditado, decimal ValorAcreditado, decimal IgvAcreditado, Afectacion Afectacion,
+    bool Gratuita, string CodigoAfectacion);
 
 /// <summary>Datos propios de una nota de crédito o débito: qué comprobante modifica y por qué.</summary>
 /// <param name="Motivo">Nombre del motivo (AnulacionOperacion, InteresesMora...).</param>
@@ -67,7 +70,8 @@ public sealed record ComprobanteDetalle(
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
     DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas,
     bool PorResumen, bool ResumenEnCurso, IReadOnlyList<ResumenVinculado> Resumenes, DetraccionDetalle? Detraccion,
-    FormaPago FormaPago, decimal MontoPendiente, decimal PorCobrar, IReadOnlyList<CuotaDetalle> Cuotas, decimal? TipoCambio)
+    FormaPago FormaPago, decimal MontoPendiente, decimal PorCobrar, IReadOnlyList<CuotaDetalle> Cuotas, decimal? TipoCambio,
+    decimal TotalGratuito, decimal IgvGratuito)
 {
     /// <summary>Detalle con las notas y las comunicaciones de baja del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
@@ -106,7 +110,7 @@ public sealed record ComprobanteDetalle(
             acreditado.GetValueOrDefault(l.Orden).Cantidad,
             acreditado.GetValueOrDefault(l.Orden).ValorVenta,
             acreditado.GetValueOrDefault(l.Orden).Igv,
-            l.Afectacion)).ToList(),
+            l.Afectacion, l.Gratuita, l.CodigoAfectacion)).ToList(),
         c is { ReferenciaId: { } refId, ReferenciaTipo: { } refTipo, ReferenciaNumero: { } refNumero, ReferenciaFecha: { } refFecha }
             && Motivo(c) is { } m
             ? new DatosNota(refId, refTipo, refNumero, refFecha, m.Nombre, m.Codigo, m.Descripcion, c.SustentoNota ?? "")
@@ -118,7 +122,8 @@ public sealed record ComprobanteDetalle(
         c is { DetraccionCodigo: { } codigo, DetraccionPorcentaje: { } porcentaje, DetraccionMonto: { } monto, DetraccionCuenta: { } cuenta }
             ? new DetraccionDetalle(codigo, Detracciones.Buscar(codigo)?.Descripcion ?? "", porcentaje, monto, cuenta)
             : null,
-        c.FormaPago, c.MontoPendiente, CuotasDe(c, notas).Sum(q => q.PorCobrar), CuotasDe(c, notas), c.TipoCambio);
+        c.FormaPago, c.MontoPendiente, CuotasDe(c, notas).Sum(q => q.PorCobrar), CuotasDe(c, notas), c.TipoCambio,
+        c.TotalGratuito, c.IgvGratuito);
 
     /// <summary>
     /// En una factura, su cronograma vigente (con lo cobrado en cronogramas anteriores); en una nota de ajuste,

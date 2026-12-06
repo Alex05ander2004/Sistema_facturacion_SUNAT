@@ -100,20 +100,25 @@ export function FormularioNota({
   const descuentoGlobal = motivo === "DescuentoGlobal";
   const esDescuento = descuentoItem || descuentoGlobal;
   // El descuento global va con la afectación de las líneas; si mezclan, el backend pide descontar por ítem.
-  const afectacionGlobal = c.lineas[0]?.afectacion ?? "Gravado";
+  // Lo entregado gratis no se cobró: no cuenta para el descuento global.
+  const cobradas = c.lineas.filter((l) => !l.gratuita);
+  const afectacionGlobal = cobradas[0]?.afectacion ?? "Gravado";
   // Igual que el backend: el descuento global no reparte entre afectaciones distintas.
-  const afectacionesMezcladas = new Set(c.lineas.map((l) => l.afectacion)).size > 1;
+  const afectacionesMezcladas = new Set(cobradas.map((l) => l.afectacion)).size > 1;
 
   const calculo = useMemo(() => {
     const filas = c.lineas.map((l) => {
       const disponible = redondear((l.cantidad - l.acreditado) * 10000) / 10000;
-      const queda = redondear(l.valorVenta + l.igv - l.valorAcreditado - l.igvAcreditado);
+      // De una línea gratuita no queda importe por acreditar: no se cobró.
+      const queda = l.gratuita ? 0 : redondear(l.valorVenta + l.igv - l.valorAcreditado - l.igvAcreditado);
       if (descuentoItem) {
         const importe = numero(importes[l.orden] ?? "") || 0;
         return { linea: l, disponible, queda, cantidad: 0, importe, ...partirImporte(importe, l.afectacion) };
       }
       if (descuentoGlobal || ajuste) return { linea: l, disponible, queda, cantidad: 0, importe: 0, valorVenta: 0, igv: 0 };
       const cantidad = porItem ? numero(cantidades[l.orden] ?? "") || 0 : l.cantidad;
+      // Devolver lo que se regaló no acredita importe.
+      if (l.gratuita) return { linea: l, disponible, queda, cantidad, importe: 0, valorVenta: 0, igv: 0 };
       // Igual que el backend: lo último que queda de una línea se acredita por diferencia, al céntimo.
       const cierra = cantidad > 0 && cantidad === disponible;
       const { valorVenta, igv } = cierra
@@ -352,7 +357,8 @@ export function FormularioNota({
                         <td className="min-w-44">
                           {l.descripcion}
                           <span className="block text-[13px] text-texto-suave">
-                            {l.codigo}, {formatoMonto(l.precioUnitario, c.moneda)} c/u
+                            {l.codigo},{" "}
+                            {l.gratuita ? "de regalo" : `${formatoMonto(l.precioUnitario, c.moneda)} c/u`}
                           </span>
                         </td>
                         {descuentoItem ? (

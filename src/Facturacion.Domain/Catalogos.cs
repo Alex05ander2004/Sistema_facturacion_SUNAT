@@ -118,6 +118,27 @@ public static class Catalogos
     public static decimal IgvDe(this Afectacion afectacion, decimal valorVenta) =>
         afectacion == Afectacion.Gravado ? Montos.Redondear(valorVenta * Montos.TasaIgv) : 0m;
 
+    /// <summary>
+    /// Catálogo 07 de una línea entregada gratis, como bonificación: 15 (gravado, retiro por bonificaciones),
+    /// 21 (exonerado, transferencia gratuita) o 31 (inafecto, retiro por bonificación).
+    /// </summary>
+    public static string CodigoGratuito(this Afectacion afectacion) => afectacion switch
+    {
+        Afectacion.Exonerado => "21",
+        Afectacion.Inafecto => "31",
+        _ => "15",
+    };
+
+    /// <summary>Catálogo 05: tributo de las operaciones gratuitas.</summary>
+    public static readonly (string Id, string Nombre, string TipoInternacional) TributoGratuito = ("9996", "GRA", "FRE");
+
+    /// <summary>Catálogo 52: leyenda de un comprobante que solo entrega bienes o servicios gratis.</summary>
+    public const string CodigoLeyendaGratuita = "1002";
+    public const string LeyendaGratuita = "TRANSFERENCIA GRATUITA DE UN BIEN Y/O SERVICIO PRESTADO GRATUITAMENTE";
+
+    /// <summary>Catálogo 16: valor referencial unitario en operaciones no onerosas.</summary>
+    public const string PrecioReferencialGratuito = "02";
+
     /// <summary>Catálogo 05: tributo que corresponde a cada afectación (código, nombre, código internacional).</summary>
     public static (string Id, string Nombre, string TipoInternacional) Tributo(this Afectacion afectacion) => afectacion switch
     {

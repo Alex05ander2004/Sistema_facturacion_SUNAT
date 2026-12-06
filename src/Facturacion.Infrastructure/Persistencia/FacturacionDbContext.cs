@@ -162,6 +162,9 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Property(x => x.MotivoDebito).HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.TotalExonerado).HasPrecision(12, 2);
             e.Property(x => x.TotalInafecto).HasPrecision(12, 2);
+            e.Property(x => x.TotalGratuito).HasPrecision(12, 2);
+            e.Ignore(x => x.IgvGratuito);
+            e.Ignore(x => x.EsGratuito);
             e.Property(x => x.DetraccionCodigo).HasMaxLength(3).IsFixedLength();
             e.Property(x => x.DetraccionPorcentaje).HasPrecision(5, 2);
             e.Property(x => x.DetraccionMonto).HasPrecision(12, 2);
@@ -186,6 +189,8 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
                 l.Property(x => x.PrecioUnitario).HasPrecision(12, 2);
                 l.Property(x => x.ValorVenta).HasPrecision(12, 2);
                 l.Property(x => x.Igv).HasPrecision(12, 2);
+                l.Ignore(x => x.CodigoAfectacion);
+                l.Ignore(x => x.Importe);
                 // Se guarda el código del catálogo 07 (10, 30). La migración marca como gravadas las líneas anteriores.
             });
             e.Navigation(x => x.Lineas).HasField("_lineas");

@@ -19,6 +19,18 @@ public sealed class ComprobanteLinea
     /// <summary>En una nota de crédito: la línea del comprobante original que se acredita.</summary>
     public int? OrdenOriginal { get; private set; }
 
+    /// <summary>
+    /// Se entrega gratis, como bonificación: su valor de venta es el valor referencial y su IGV el que le
+    /// correspondería, pero no entran en el total ni se cobran.
+    /// </summary>
+    public bool Gratuita { get; private set; }
+
+    /// <summary>Catálogo 07: la afectación, o su código de operación gratuita (15, 21 o 31).</summary>
+    public string CodigoAfectacion => Gratuita ? Afectacion.CodigoGratuito() : Afectacion.Codigo();
+
+    /// <summary>Lo que se cobra por la línea: valor más IGV, o nada si es gratuita.</summary>
+    public decimal Importe => Gratuita ? 0m : ValorVenta + Igv;
+
     private ComprobanteLinea() { }
 
     /// <summary>
@@ -67,6 +79,7 @@ public sealed class ComprobanteLinea
             ValorVenta = valorVenta,
             Igv = igv,
             Afectacion = original.Afectacion,
+            Gratuita = original.Gratuita,
         };
     }
 
@@ -133,7 +146,7 @@ public sealed class ComprobanteLinea
 
     public const int LargoMaximoDescripcion = 250;
 
-    internal static ComprobanteLinea Crear(int orden, Producto producto, decimal cantidad)
+    internal static ComprobanteLinea Crear(int orden, Producto producto, decimal cantidad, bool gratuita = false)
     {
         if (cantidad <= 0)
             throw new DomainException($"La cantidad de {producto.Codigo} debe ser mayor que cero.");
@@ -151,6 +164,7 @@ public sealed class ComprobanteLinea
             ValorVenta = valorVenta,
             Igv = igv,
             Afectacion = producto.Afectacion,
+            Gratuita = gratuita,
         };
     }
 }
@@ -207,6 +221,14 @@ public sealed class Comprobante
     public decimal TotalInafecto { get; private set; }
     public decimal TotalIgv { get; private set; }
     public decimal Total { get; private set; }
+    /// <summary>Valor referencial de las líneas entregadas gratis (sin IGV). No entra en el total.</summary>
+    public decimal TotalGratuito { get; private set; }
+
+    /// <summary>IGV que corresponde a lo gravado entregado gratis: lo asume el vendedor y no entra en el total.</summary>
+    public decimal IgvGratuito => _lineas.Where(l => l.Gratuita).Sum(l => l.Igv);
+
+    /// <summary>Solo entrega bienes o servicios gratis: lleva la leyenda de transferencia gratuita.</summary>
+    public bool EsGratuito => Total == 0 && TotalGratuito > 0;
 
     public EstadoSunat Estado { get; private set; } = EstadoSunat.Pendiente;
     /// <summary>XML firmado tal como se enviaría a SUNAT.</summary>
@@ -313,6 +335,15 @@ public sealed class Comprobante
         Cliente cliente,
         DateOnly fechaEmision,
         IReadOnlyCollection<(Producto Producto, decimal Cantidad)> items,
+        decimal? tipoCambio = null) =>
+        Emitir(serie, cliente, fechaEmision, items.Select(i => (i.Producto, i.Cantidad, false)).ToList(), tipoCambio);
+
+    /// <param name="items">Cada producto con su cantidad y si se entrega gratis (bonificación).</param>
+    public static Comprobante Emitir(
+        Serie serie,
+        Cliente cliente,
+        DateOnly fechaEmision,
+        IReadOnlyCollection<(Producto Producto, decimal Cantidad, bool Gratuita)> items,
         decimal? tipoCambio = null)
     {
         if (items.Count == 0)
@@ -344,8 +375,8 @@ public sealed class Comprobante
         };
 
         var orden = 1;
-        foreach (var (producto, cantidad) in items)
-            comprobante._lineas.Add(ComprobanteLinea.Crear(orden++, producto, cantidad));
+        foreach (var (producto, cantidad, gratuita) in items)
+            comprobante._lineas.Add(ComprobanteLinea.Crear(orden++, producto, cantidad, gratuita));
 
         comprobante.SumarTotales();
 
@@ -458,7 +489,10 @@ public sealed class Comprobante
         if (motivo == MotivoNotaCredito.DescuentoGlobal)
         {
             var importe = ValidarImporte(descuentoGlobal, "del descuento");
-            var afectaciones = original.Lineas.Select(l => l.Afectacion).Distinct().ToList();
+            // Lo entregado gratis no se cobró: no hay qué descontarle.
+            var afectaciones = original.Lineas.Where(l => !l.Gratuita).Select(l => l.Afectacion).Distinct().ToList();
+            if (afectaciones.Count == 0)
+                throw new DomainException($"{original.Numero} se entregó gratis: no hay importe que descontar.");
             if (afectaciones.Count != 1)
                 throw new DomainException(
                     $"{original.Numero} mezcla líneas gravadas e inafectas: descuenta cada línea con un descuento por ítem.");
@@ -481,6 +515,8 @@ public sealed class Comprobante
             {
                 var linea = original.Lineas.SingleOrDefault(l => l.Orden == ordenOriginal)
                     ?? throw new DomainException($"{original.Numero} no tiene ítem {ordenOriginal}.");
+                if (linea.Gratuita)
+                    throw new DomainException($"{linea.CodigoProducto} se entregó gratis: no hay importe que descontar.");
                 var importe = ValidarImporte(importeLinea, $"del descuento de {linea.CodigoProducto}");
                 var queda = linea.ValorVenta + linea.Igv - acreditado.GetValueOrDefault(linea.Orden).Importe;
                 if (importe >= queda)
@@ -527,7 +563,7 @@ public sealed class Comprobante
                     throw new DomainException(
                         $"{linea.CodigoProducto} tuvo un descuento: devolver {cantidad:0.####} a precio completo supera lo que queda de la línea "
                         + $"({Montos.Formato(linea.ValorVenta + linea.Igv - previo.Importe, original.Moneda)}). Devuelve todo lo que falta, que acredita solo ese saldo.");
-                if (acreditada.ValorVenta + acreditada.Igv <= 0)
+                if (!acreditada.Gratuita && acreditada.ValorVenta + acreditada.Igv <= 0)
                     throw new DomainException($"De {linea.CodigoProducto} ya no queda importe por acreditar.");
                 nota._lineas.Add(acreditada);
             }
@@ -709,11 +745,14 @@ public sealed class Comprobante
     /// <summary>Los totales se suman desde las líneas ya redondeadas, como valida SUNAT.</summary>
     private void SumarTotales()
     {
-        TotalGravado = _lineas.Where(l => l.Afectacion == Afectacion.Gravado).Sum(l => l.ValorVenta);
-        TotalExonerado = _lineas.Where(l => l.Afectacion == Afectacion.Exonerado).Sum(l => l.ValorVenta);
-        TotalInafecto = _lineas.Where(l => l.Afectacion == Afectacion.Inafecto).Sum(l => l.ValorVenta);
-        TotalIgv = _lineas.Sum(l => l.Igv);
+        // Lo entregado gratis va aparte: no se cobra, así que no entra en las operaciones ni en el total.
+        var cobradas = _lineas.Where(l => !l.Gratuita).ToList();
+        TotalGravado = cobradas.Where(l => l.Afectacion == Afectacion.Gravado).Sum(l => l.ValorVenta);
+        TotalExonerado = cobradas.Where(l => l.Afectacion == Afectacion.Exonerado).Sum(l => l.ValorVenta);
+        TotalInafecto = cobradas.Where(l => l.Afectacion == Afectacion.Inafecto).Sum(l => l.ValorVenta);
+        TotalIgv = cobradas.Sum(l => l.Igv);
         Total = TotalGravado + TotalExonerado + TotalInafecto + TotalIgv;
+        TotalGratuito = _lineas.Where(l => l.Gratuita).Sum(l => l.ValorVenta);
     }
 
     /// <summary>

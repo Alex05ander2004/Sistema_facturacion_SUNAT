@@ -219,10 +219,14 @@ public sealed class GeneradorPdf : IGeneradorPdf
             Celda().AlignRight().Text(l.Cantidad.ToString("0.####", Inv));
             Celda().Text(Unidad(l.UnidadMedida));
             Celda().Text(l.CodigoProducto);
-            Celda().Text(l.Afectacion == Afectacion.Gravado ? l.Descripcion : $"{l.Descripcion} ({l.Afectacion.Descripcion().ToLowerInvariant()})");
+            var notas = new List<string>();
+            if (l.Afectacion != Afectacion.Gravado) notas.Add(l.Afectacion.Descripcion().ToLowerInvariant());
+            if (l.Gratuita) notas.Add("bonificación, gratuito");
+            Celda().Text(notas.Count == 0 ? l.Descripcion : $"{l.Descripcion} ({string.Join(", ", notas)})");
+            // Lo entregado gratis muestra su valor referencial, pero no se cobra: precio e importe en cero.
             Celda().AlignRight().Text(l.ValorUnitario.ToString("#,##0.00##", Inv));
-            Celda().AlignRight().Text(Monto(l.PrecioUnitario));
-            Celda().AlignRight().Text(Monto(l.ValorVenta));
+            Celda().AlignRight().Text(Monto(l.Gratuita ? 0m : l.PrecioUnitario));
+            Celda().AlignRight().Text(Monto(l.Gratuita ? 0m : l.ValorVenta));
         }
     });
 
@@ -232,6 +236,9 @@ public sealed class GeneradorPdf : IGeneradorPdf
         {
             t.Span("SON: ").SemiBold();
             t.Span(MontoEnLetras.Convertir(c.Total, Monedas.EnLetras(c.Moneda)));
+            // Solo entrega bienes o servicios gratis: la leyenda del catálogo 52 (1002).
+            if (c.EsGratuito)
+                t.Span(Environment.NewLine + Catalogos.LeyendaGratuita).SemiBold();
         });
 
         row.ConstantItem(200).Border(1).BorderColor(ColorBorde).Column(col =>
@@ -252,6 +259,8 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 Linea("Op. exonerada", c.TotalExonerado);
             if (c.TotalInafecto > 0)
                 Linea("Op. inafecta", c.TotalInafecto);
+            if (c.TotalGratuito > 0)
+                Linea("Op. gratuita", c.TotalGratuito);
             Linea($"IGV ({Montos.TasaIgv * 100:0}%)", c.TotalIgv);
             Linea("Importe total", c.Total, total: true);
         });

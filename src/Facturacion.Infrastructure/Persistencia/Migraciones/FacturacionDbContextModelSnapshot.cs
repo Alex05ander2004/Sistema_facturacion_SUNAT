@@ -201,6 +201,10 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
+                    b.Property<decimal>("TotalGratuito")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<decimal>("TotalGravado")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
@@ -667,6 +671,9 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                             b1.Property<string>("Descripcion")
                                 .IsRequired()
                                 .HasColumnType("text");
+
+                            b1.Property<bool>("Gratuita")
+                                .HasColumnType("boolean");
 
                             b1.Property<decimal>("Igv")
                                 .HasPrecision(12, 2)

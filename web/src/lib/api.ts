@@ -104,6 +104,10 @@ export interface LineaDetalle {
   valorAcreditado: number;
   igvAcreditado: number;
   afectacion: Afectacion;
+  /** Se entregó gratis: valor de venta e IGV son referenciales y no se cobran. */
+  gratuita: boolean;
+  /** Catálogo 07: 10, 20 o 30; si es gratuita, 15, 21 o 31. */
+  codigoAfectacion: string;
 }
 
 export interface DatosNota {
@@ -196,6 +200,9 @@ export interface ComprobanteDetalle {
   cuotas: Cuota[];
   /** En dólares: el tipo de cambio venta con que se emitió. */
   tipoCambio: number | null;
+  /** Valor referencial de lo entregado gratis (sin IGV) y el IGV que le correspondería: no entran en el total. */
+  totalGratuito: number;
+  igvGratuito: number;
 }
 
 export type FormaPago = "Contado" | "Credito";
@@ -475,7 +482,7 @@ export const api = {
   emitir: (cuerpo: {
     serie: string;
     clienteId: number;
-    items: { productoId: number; cantidad: number }[];
+    items: { productoId: number; cantidad: number; gratuita?: boolean }[];
     /** Código del servicio sujeto a detracción. */
     detraccion?: string;
     /** Al crédito: las cuotas suman el total menos la detracción. Sin cuotas, al contado. */

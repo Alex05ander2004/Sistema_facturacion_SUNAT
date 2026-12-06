@@ -174,7 +174,8 @@ export async function consultarCdr(id: number): Promise<Resultado> {
 export interface SolicitudEmision {
   serie: string;
   clienteId: number;
-  items: { productoId: number; cantidad: number }[];
+  /** `gratuita`: se entrega gratis, como bonificación. */
+  items: { productoId: number; cantidad: number; gratuita?: boolean }[];
   /** Código del servicio sujeto a detracción, si la factura lo está. */
   detraccion?: string;
   /** Al crédito; sin cuotas, al contado. */

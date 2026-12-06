@@ -4,7 +4,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 20 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones, ventas al crédito en cuotas con su cobranza y ajustes, y tipo de cambio del dólar. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 21 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones, ventas al crédito en cuotas con su cobranza y ajustes, tipo de cambio del dólar y bonificaciones (operaciones gratuitas). Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 Para probarlo sin instalar nada más que Docker, ver [Demo en un comando](#demo-en-un-comando).
 
@@ -44,6 +44,7 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 - **Bajas.** Un comprobante que no debió emitirse se da de baja ante SUNAT dentro de los 7 días siguientes, sin emitir una nota de crédito: las facturas con una comunicación de baja y las boletas con el resumen diario.
 - **Gravado, exonerado o inafecto.** Cada producto indica su afectación al IGV; solo lo gravado lleva IGV y un comprobante puede mezclarlas (ver abajo).
 - **Soles o dólares.** Cada producto se vende en una moneda; el comprobante toma la de sus productos y no las mezcla (ver abajo).
+- **Bonificaciones.** Un producto puede ir de regalo: figura con su valor, pero no se cobra ni entra en el total (ver abajo).
 - **Comprobante inmutable.** Se guarda una copia de los datos del cliente y del producto al momento de emitir: editar un precio después no cambia comprobantes pasados.
 
 ## Arquitectura
@@ -88,7 +89,7 @@ docker compose --profile completo up --build
 
 Abre <http://localhost:3000>. La pantalla de ingreso muestra la cuenta de demostración, con un botón que la llena por ti. La API queda en <http://localhost:8080>, con su documentación interactiva (Scalar).
 
-- La base arranca con una empresa emisora, sus series, productos, clientes y una semana de ventas: 16 facturas y boletas emitidas entre hace seis días y hoy, tres en dólares (una boleta sin documento y una factura con detracción), una con detracción en soles y tres al crédito (una con una cuota ya vencida), con productos gravados, exonerados e inafectos. También trae los tipos de cambio de la semana; el de hoy se consulta a SUNAT al emitir la primera venta en dólares. Así el panel de inicio ya tiene historia.
+- La base arranca con una empresa emisora, sus series, productos, clientes y una semana de ventas: 18 facturas y boletas emitidas entre hace seis días y hoy, tres en dólares (una boleta sin documento y una factura con detracción), una con detracción en soles, tres al crédito (una con una cuota ya vencida) y dos con regalos (una boleta que solo regala un libro y suma cero), con productos gravados, exonerados e inafectos. También trae los tipos de cambio de la semana; el de hoy se consulta a SUNAT al emitir la primera venta en dólares. Así el panel de inicio ya tiene historia.
 - Esos comprobantes se envían solos al **servicio beta de SUNAT**, con el usuario público de pruebas `20000000001MODDATOS` / `moddatos`. En unos minutos pasan a **Aceptado** y tienen su CDR.
 - El beta a veces responde HTTP 401 cuando recibe varios envíos seguidos. El comprobante sigue Pendiente y el envío automático lo reintenta al minuto; no hace falta hacer nada.
 - La base de la demo usa el puerto 5434, el mismo que la de desarrollo: detén una antes de levantar la otra.
@@ -258,6 +259,17 @@ Cada producto lleva su afectación al IGV (catálogo 07): gravado (10), exonerad
 - **Quién decide.** El sistema no sabe si un bien está en el apéndice I de la Ley del IGV ni si el emisor está en la Amazonía: la afectación la elige quien registra el producto, de preferencia con su contador.
 - El servicio beta de SUNAT aceptó con código 0 y sin observaciones facturas mixtas y solo exoneradas, una boleta mixta, notas de crédito (devolución de una línea exonerada, descuento a una inafecta, descuento global sobre una exonerada), una nota de débito exonerada, una comunicación de baja y un resumen diario.
 
+### Operaciones gratuitas (bonificaciones)
+
+Una línea puede entregarse gratis: un regalo con la compra, una muestra o un producto que se obsequia sin venta. Al emitir, la web marca la línea como "De regalo, sin cobrar"; en la API es el campo `gratuita: true` del ítem.
+
+- **Montos.** La línea va con su valor referencial (cantidad × valor unitario del producto) y el IGV que le correspondería, pero no se cobra: no entra en Op. gravada, en el IGV ni en el total. Va aparte, como Op. gratuita. El IGV de lo gravado regalado lo asume el vendedor.
+- **Código.** La afectación de la línea depende del producto (catálogo 07): 15 si es gravado (bonificación), 21 si es exonerado (transferencia gratuita) y 31 si es inafecto (retiro por bonificación).
+- **XML.** La línea lleva el valor referencial unitario (`PriceTypeCode` 02), precio cero y el tributo 9996 GRA; el documento suma un subtotal 9996 con lo regalado y su IGV, que no se cuenta en el impuesto total. Si todo es gratis, el total es cero y va la leyenda 1002 "Transferencia gratuita de un bien y/o servicio prestado gratuitamente", también en el PDF.
+- **Notas.** Una anulación o devolución total copia las líneas gratuitas; devolver un regalo no acredita importe. Lo regalado no admite descuentos, y el descuento global solo mira las líneas cobradas.
+- **Resumen diario.** Solo informa lo cobrado: el servicio de SUNAT rechaza el importe de operaciones gratuitas (tipo 05, error 2256).
+- El servicio beta de SUNAT aceptó con código 0 y sin observaciones una factura con regalos gravados e inafectos, una boleta que solo regala un libro exonerado (total cero), una nota que devuelve solo los regalos, otra que devuelve lo cobrado y un regalo, y un resumen diario con una boleta con regalo.
+
 ### Monedas
 
 El sistema emite en soles (PEN) y en dólares (USD), los códigos del catálogo 02 de SUNAT.
@@ -395,9 +407,10 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 18: ventas al crédito.** Facturas en cuotas con monto y vencimiento en el XML, el PDF y la web; registro de cobros por cuota y sección Por cobrar en el panel. Probado contra el servicio beta.
 - [x] **Etapa 19: notas de crédito sobre ventas al crédito.** Las notas rebajan lo que falta cobrar y la nota de ajuste (motivo 13) cambia montos y fechas de las cuotas, con importes en cero. Probado contra el servicio beta.
 - [x] **Etapa 20: tipo de cambio.** El tipo de cambio venta del día, consultado a SUNAT o registrado a mano, queda en cada venta en dólares: habilita boletas en dólares sin documento y detracciones en dólares, y el panel suma en soles. Probado contra el servicio beta.
+- [x] **Etapa 21: operaciones gratuitas.** Productos de regalo (bonificaciones) con su valor referencial, fuera del total, en facturas, boletas, notas y el resumen diario. Probado contra el servicio beta.
 - [ ] **Ideas para seguir:** detracciones por venta de bienes, exportaciones e IVAP.
 
-Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09 y 10), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.
+Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares, con bonificaciones gratuitas. Quedan fuera, por ahora, los retiros gratuitos distintos de la bonificación (premios, donaciones, publicidad), las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09 y 10), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.
 
 ## Notas sobre SUNAT
 

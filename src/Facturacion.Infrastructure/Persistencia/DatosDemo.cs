@@ -84,6 +84,10 @@ public static class DatosDemo
         EmitirComprobanteSolicitud Venta(string serie, TipoDocumentoIdentidad cliente, params (string Codigo, decimal Cantidad)[] items) =>
             new(serie, clientes[cliente], items.Select(i => new ItemSolicitud(productos[i.Codigo], i.Cantidad)).ToList());
 
+        // Agrega productos entregados gratis, como bonificación.
+        EmitirComprobanteSolicitud ConRegalo(EmitirComprobanteSolicitud venta, params (string Codigo, decimal Cantidad)[] regalos) =>
+            venta with { Items = [.. venta.Items, .. regalos.Select(r => new ItemSolicitud(productos[r.Codigo], r.Cantidad, Gratuita: true))] };
+
         // Una semana de ventas, de la más antigua a hoy, para que el panel tenga historia desde el primer arranque.
         var semana = new (int DiasAtras, EmitirComprobanteSolicitud Venta)[]
         {
@@ -103,6 +107,10 @@ public static class DatosDemo
             (2, Venta("F001", TipoDocumentoIdentidad.Ruc, ("LIC-001", 3m)) with { Detraccion = "037" }),
             (2, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 1m), ("SAN-001", 6m))),
             (2, Venta("B001", TipoDocumentoIdentidad.Dni, ("LIB-001", 1m))),
+            // Un libro de regalo, sin nada cobrado: la boleta suma cero y lleva la leyenda de transferencia gratuita.
+            (2, ConRegalo(Venta("B001", TipoDocumentoIdentidad.Dni), ("LIB-001", 1m))),
+            // Con la compra, dos cafés (gravados) y un taller (inafecto) de bonificación.
+            (1, ConRegalo(Venta("F001", TipoDocumentoIdentidad.Ruc, ("SAN-001", 10m)), ("CAF-001", 2m), ("EDU-001", 1m))),
             // S/ 815.00 en servicios: sujeta a detracción del 12 % (demás servicios gravados con el IGV).
             // Con detracción y al crédito: las dos cuotas suman el total menos la detracción (815.00 - 97.80).
             (1, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 5m), ("CAF-001", 15m), ("SAN-001", 15m))

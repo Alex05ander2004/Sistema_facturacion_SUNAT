@@ -36,6 +36,8 @@ interface Linea {
   clave: number;
   productoId: number | "";
   cantidad: string;
+  /** Se entrega gratis, como bonificación: va con su valor, pero no se cobra. */
+  gratuita: boolean;
 }
 
 export function FormularioEmision({
@@ -62,7 +64,7 @@ export function FormularioEmision({
   const [serie, setSerie] = useState(series[0]?.codigo ?? "");
   const [clienteId, setClienteId] = useState<number | "">("");
   const [lineas, setLineas] = useState<Linea[]>([
-    { clave: 0, productoId: "", cantidad: "1" },
+    { clave: 0, productoId: "", cantidad: "1", gratuita: false },
   ]);
   // La moneda del comprobante es la de sus productos: solo se ofrecen los de la moneda elegida.
   const [moneda, setMoneda] = useState<Moneda>("PEN");
@@ -89,8 +91,9 @@ export function FormularioEmision({
     const filas = lineas.map((l) => {
       const producto = productos.find((p) => p.id === l.productoId);
       const cantidad = Number(l.cantidad.replace(",", "."));
+      const gratuita = l.gratuita;
       if (!producto || !(cantidad > 0))
-        return { producto, cantidad, valorVenta: 0, igv: 0 };
+        return { producto, cantidad, gratuita, valorVenta: 0, igv: 0 };
       // Igual que el backend: solo lo gravado lleva IGV, y se cobra cantidad × precio con IGV.
       const { valorVenta, igv } = montosLinea(
         producto.afectacion,
@@ -98,13 +101,15 @@ export function FormularioEmision({
         producto.valorUnitario,
         producto.precioUnitario,
       );
-      return { producto, cantidad, valorVenta, igv };
+      return { producto, cantidad, gratuita, valorVenta, igv };
     });
+    // Lo entregado gratis no se cobra: va aparte y no entra en el total (igual que el backend).
+    const cobradas = filas.filter((f) => !f.gratuita);
     const operaciones = (Object.keys(AFECTACIONES) as Afectacion[]).map(
       (a) => ({
         afectacion: a,
         valor: redondear(
-          filas.reduce(
+          cobradas.reduce(
             (s, f) => s + (f.producto?.afectacion === a ? f.valorVenta : 0),
             0,
           ),
@@ -112,8 +117,11 @@ export function FormularioEmision({
       }),
     );
     const valor = redondear(operaciones.reduce((s, o) => s + o.valor, 0));
-    const igv = redondear(filas.reduce((s, f) => s + f.igv, 0));
-    return { filas, operaciones, igv, total: redondear(valor + igv) };
+    const igv = redondear(cobradas.reduce((s, f) => s + f.igv, 0));
+    const gratuito = redondear(
+      filas.reduce((s, f) => s + (f.gratuita ? f.valorVenta : 0), 0),
+    );
+    return { filas, operaciones, igv, gratuito, total: redondear(valor + igv) };
   }, [lineas, productos]);
 
   // Los límites son en soles: en dólares, el total se convierte con el tipo de cambio venta de hoy (igual que el backend).
@@ -198,6 +206,7 @@ export function FormularioEmision({
         items: calculo.filas.map((f) => ({
           productoId: f.producto!.id,
           cantidad: f.cantidad,
+          gratuita: f.gratuita || undefined,
         })),
         detraccion: servicio?.codigo,
         cuotas: credito ? cuotas.paraEnviar() : undefined,
@@ -363,6 +372,17 @@ export function FormularioEmision({
                           </option>
                         ))}
                       </select>
+                      <label className="mt-1.5 flex w-fit cursor-pointer items-center gap-1.5 text-[13px] text-texto-suave">
+                        <input
+                          type="checkbox"
+                          checked={l.gratuita}
+                          onChange={(e) =>
+                            actualizar(l.clave, { gratuita: e.target.checked })
+                          }
+                          className="accent-sello"
+                        />
+                        De regalo, sin cobrar
+                      </label>
                     </td>
                     <td>
                       <div className="flex items-center gap-1.5">
@@ -389,9 +409,18 @@ export function FormularioEmision({
                         : "—"}
                     </td>
                     <td className="monto text-right whitespace-nowrap font-semibold">
-                      {fila.valorVenta
-                        ? formatoMonto(fila.valorVenta + fila.igv, moneda)
-                        : "—"}
+                      {!fila.valorVenta ? (
+                        "—"
+                      ) : fila.gratuita ? (
+                        <>
+                          <span className="text-sello">Gratis</span>
+                          <span className="block text-[13px] font-normal text-texto-suave">
+                            vale {formatoMonto(fila.valorVenta, moneda)}
+                          </span>
+                        </>
+                      ) : (
+                        formatoMonto(fila.valorVenta + fila.igv, moneda)
+                      )}
                     </td>
                     <td className="text-center">
                       <button
@@ -424,6 +453,7 @@ export function FormularioEmision({
                     clave: Math.max(...ls.map((x) => x.clave)) + 1,
                     productoId: "",
                     cantidad: "1",
+                    gratuita: false,
                   },
                 ])
               }
@@ -505,6 +535,12 @@ export function FormularioEmision({
               <dt>IGV (18%)</dt>
               <dd>{formatoMonto(calculo.igv, moneda)}</dd>
             </div>
+            {calculo.gratuito > 0 && (
+              <div className="flex justify-between text-texto-suave">
+                <dt>Op. gratuita</dt>
+                <dd>{formatoMonto(calculo.gratuito, moneda)}</dd>
+              </div>
+            )}
             <div className="flex justify-between border-t-[3px] border-double border-renglon pt-2 text-xl font-bold text-texto">
               <dt>Total</dt>
               <dd className="total-final">

@@ -156,6 +156,11 @@ async function Detalle({
                           {AFECTACIONES[l.afectacion].nombre}, sin IGV
                         </span>
                       )}
+                      {l.gratuita && (
+                        <span className="block text-[13px] text-sello">
+                          De regalo, sin cobrar
+                        </span>
+                      )}
                     </td>
                     <td className="monto text-right whitespace-nowrap">
                       {l.cantidad}{" "}
@@ -175,12 +180,20 @@ async function Detalle({
                       </td>
                     )}
                     <td className="monto text-right whitespace-nowrap">
-                      {formatoMonto(l.precioUnitario, c.moneda)}
+                      {l.gratuita ? (
+                        <span className="text-sello">Gratis</span>
+                      ) : (
+                        formatoMonto(l.precioUnitario, c.moneda)
+                      )}
                     </td>
-                    <td className="monto text-right whitespace-nowrap">
+                    <td
+                      className={`monto text-right whitespace-nowrap ${l.gratuita ? "text-texto-suave" : ""}`}
+                    >
                       {formatoMonto(l.valorVenta, c.moneda)}
                     </td>
-                    <td className="monto text-right whitespace-nowrap">
+                    <td
+                      className={`monto text-right whitespace-nowrap ${l.gratuita ? "text-texto-suave" : ""}`}
+                    >
                       {formatoMonto(l.igv, c.moneda)}
                     </td>
                   </tr>
@@ -212,6 +225,13 @@ async function Detalle({
                 etiqueta="IGV (18%)"
                 valor={c.totalIgv}
               />
+              {c.totalGratuito > 0 && (
+                <Total
+                  moneda={c.moneda}
+                  etiqueta="Op. gratuita"
+                  valor={c.totalGratuito}
+                />
+              )}
               <Total
                 moneda={c.moneda}
                 etiqueta={
