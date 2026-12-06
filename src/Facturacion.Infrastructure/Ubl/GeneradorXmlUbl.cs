@@ -48,9 +48,13 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             esNota
                 ? null
                 : new XElement(Cbc + "InvoiceTypeCode",
-                    new XAttribute("listID", Catalogos.TipoOperacionVentaInterna), c.Tipo.Codigo()),
+                    new XAttribute("listID", c.SujetoADetraccion ? Detracciones.TipoOperacion : Catalogos.TipoOperacionVentaInterna),
+                    c.Tipo.Codigo()),
             new XElement(Cbc + "Note",
                 new XAttribute("languageLocaleID", "1000"), new XCData(MontoEnLetras.Convertir(c.Total, Monedas.EnLetras(c.Moneda)))),
+            c.SujetoADetraccion
+                ? new XElement(Cbc + "Note", new XAttribute("languageLocaleID", Detracciones.CodigoLeyenda), Detracciones.Leyenda)
+                : null,
             new XElement(Cbc + "DocumentCurrencyCode", moneda),
 
             esNota ? ReferenciaNota(c) : null,
@@ -58,6 +62,7 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             Firma(emisor),
             Emisor(emisor),
             Cliente(c),
+            c.SujetoADetraccion ? Detraccion(c) : null,
             c.Tipo == TipoComprobante.Factura ? FormaDePagoContado() : null,
             TotalImpuestosDocumento(c, moneda),
 
@@ -135,6 +140,23 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
                         : new XElement(Cac + "RegistrationAddress",
                             new XElement(Cac + "AddressLine",
                                 new XElement(Cbc + "Line", new XCData(c.ClienteDireccion)))))));
+
+    /// <summary>
+    /// Detracción: la cuenta del Banco de la Nación donde el cliente deposita (medio de pago) y el servicio, el
+    /// porcentaje y el monto (condición de pago). El monto va siempre en soles.
+    /// </summary>
+    private static IEnumerable<XElement> Detraccion(Comprobante c)
+    {
+        yield return new XElement(Cac + "PaymentMeans",
+            new XElement(Cbc + "ID", "Detraccion"),
+            new XElement(Cbc + "PaymentMeansCode", Detracciones.MedioDePago),
+            new XElement(Cac + "PayeeFinancialAccount", new XElement(Cbc + "ID", c.DetraccionCuenta)));
+        yield return new XElement(Cac + "PaymentTerms",
+            new XElement(Cbc + "ID", "Detraccion"),
+            new XElement(Cbc + "PaymentMeansID", c.DetraccionCodigo),
+            new XElement(Cbc + "PaymentPercent", c.DetraccionPorcentaje!.Value.ToString("0.00", CultureInfo.InvariantCulture)),
+            Monto("Amount", c.DetraccionMonto!.Value, "PEN"));
+    }
 
     private static XElement FormaDePagoContado() =>
         new(Cac + "PaymentTerms",

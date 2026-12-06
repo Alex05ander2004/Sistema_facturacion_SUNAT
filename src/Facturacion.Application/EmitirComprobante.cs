@@ -5,7 +5,8 @@ namespace Facturacion.Application;
 
 public sealed record ItemSolicitud(int ProductoId, decimal Cantidad);
 
-public sealed record EmitirComprobanteSolicitud(string Serie, int ClienteId, IReadOnlyList<ItemSolicitud> Items);
+/// <param name="Detraccion">Código del servicio sujeto a detracción (catálogo 54), solo en facturas de más de S/ 700.</param>
+public sealed record EmitirComprobanteSolicitud(string Serie, int ClienteId, IReadOnlyList<ItemSolicitud> Items, string? Detraccion = null);
 
 /// <summary>
 /// Caso de uso: emitir una factura o boleta.
@@ -41,6 +42,8 @@ public sealed class EmitirComprobante(
         var emisor = await db.Emisores.SingleAsync(ct);
 
         var comprobante = Comprobante.Emitir(serie, cliente, reloj.Hoy, items);
+        if (!string.IsNullOrWhiteSpace(solicitud.Detraccion))
+            comprobante.SujetarADetraccion(solicitud.Detraccion, emisor.CuentaDetracciones);
         var firmado = firmador.Firmar(generador.Generar(comprobante, emisor));
         comprobante.RegistrarFirma(firmado.Xml, firmado.Hash);
         comprobante.AplicarModoEnvio(emisor.EnvioBoletas);

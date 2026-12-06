@@ -253,6 +253,13 @@ public sealed class Comprobante
     /// <summary>Va en un resumen diario que SUNAT todavía no resolvió: no entra en otro.</summary>
     public bool ResumenEnCurso { get; private set; }
 
+    // Solo en facturas sujetas a detracción (SPOT): servicio del catálogo 54, porcentaje, monto y la cuenta del
+    // Banco de la Nación que tenía la empresa al emitirla.
+    public string? DetraccionCodigo { get; private set; }
+    public decimal? DetraccionPorcentaje { get; private set; }
+    public decimal? DetraccionMonto { get; private set; }
+    public string? DetraccionCuenta { get; private set; }
+
     /// <summary>Tras estos intentos fallidos el envío automático se detiene y el comprobante pasa a Error.</summary>
     public const int MaximoIntentos = 10;
 
@@ -644,6 +651,34 @@ public sealed class Comprobante
         TotalIgv = _lineas.Sum(l => l.Igv);
         Total = TotalGravado + TotalExonerado + TotalInafecto + TotalIgv;
     }
+
+    /// <summary>
+    /// Marca la factura como sujeta a detracción por un servicio del Anexo 3. Va antes de generar el XML: la
+    /// detracción cambia el tipo de operación, agrega una leyenda y los datos del depósito.
+    /// </summary>
+    public void SujetarADetraccion(string codigo, string? cuenta)
+    {
+        if (XmlFirmado is not null)
+            throw new InvalidOperationException($"{Numero} ya está firmado: la detracción se indica antes.");
+        if (Tipo != TipoComprobante.Factura)
+            throw new DomainException("Solo las facturas indican detracción.");
+        var servicio = Detracciones.Buscar(codigo)
+            ?? throw new DomainException($"El código {codigo} no es un servicio sujeto a detracción que el sistema maneje.");
+        if (Moneda != "PEN")
+            throw new DomainException(
+                "Una factura en dólares informa la detracción en soles, con el tipo de cambio del día. El sistema todavía no maneja tipo de cambio.");
+        if (Total <= Detracciones.MontoMinimo)
+            throw new DomainException($"La detracción se aplica a operaciones de más de S/ {Detracciones.MontoMinimo:0.00}.");
+        if (string.IsNullOrWhiteSpace(cuenta))
+            throw new DomainException("Registra primero la cuenta de detracciones de la empresa en el Banco de la Nación.");
+
+        DetraccionCodigo = servicio.Codigo;
+        DetraccionPorcentaje = servicio.Porcentaje;
+        DetraccionMonto = Detracciones.MontoDe(Total, servicio);
+        DetraccionCuenta = Detracciones.NormalizarCuenta(cuenta);
+    }
+
+    public bool SujetoADetraccion => DetraccionCodigo is not null;
 
     public void RegistrarFirma(string xmlFirmado, string hash)
     {

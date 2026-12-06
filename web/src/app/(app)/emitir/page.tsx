@@ -21,15 +21,25 @@ export default function Emitir() {
 }
 
 async function Formulario() {
-  const [series, clientes, productos, emisor] = await Promise.all([api.series(), api.clientes(), api.productos(), api.emisor()]);
+  const [series, clientes, productos, emisor, servicios] = await Promise.all([
+    api.series(),
+    api.clientes(),
+    api.productos(),
+    api.emisor(),
+    api.detracciones(),
+  ]);
   // Las notas de crédito y débito se emiten desde el comprobante que modifican, no desde aquí.
-  const deVenta = series.filter((s) => s.tipo === "Factura" || s.tipo === "Boleta");
+  const deVenta = series.filter(
+    (s) => s.tipo === "Factura" || s.tipo === "Boleta",
+  );
   return (
     <FormularioEmision
       series={deVenta}
       clientes={clientes}
       productos={productos}
       boletasPorResumen={emisor.envioBoletas === "ResumenDiario"}
+      servicios={servicios}
+      cuentaDetracciones={emisor.cuentaDetracciones}
     />
   );
 }

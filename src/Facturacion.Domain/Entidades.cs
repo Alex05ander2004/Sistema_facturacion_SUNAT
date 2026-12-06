@@ -20,6 +20,11 @@ public sealed class Emisor
     /// guarda al emitirse el modo que le tocó, así cambiarlo no altera lo ya emitido.
     /// </summary>
     public ModoEnvioBoletas EnvioBoletas { get; set; } = ModoEnvioBoletas.Individual;
+    /// <summary>Cuenta de detracciones en el Banco de la Nación. Sin ella no se emiten facturas con detracción.</summary>
+    public string? CuentaDetracciones { get; private set; }
+
+    public void CambiarCuentaDetracciones(string? cuenta) =>
+        CuentaDetracciones = string.IsNullOrWhiteSpace(cuenta) ? null : Detracciones.NormalizarCuenta(cuenta);
 }
 
 /// <summary>Cómo se informan a SUNAT las boletas y sus notas.</summary>

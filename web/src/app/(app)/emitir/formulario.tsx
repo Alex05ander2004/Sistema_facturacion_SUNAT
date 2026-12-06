@@ -4,7 +4,13 @@ import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 import { emitirComprobante } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
-import type { Afectacion, Cliente, Producto, Serie } from "@/lib/api";
+import type {
+  Afectacion,
+  Cliente,
+  Producto,
+  Serie,
+  ServicioDetraccion,
+} from "@/lib/api";
 import {
   AFECTACIONES,
   formatoMonto,
@@ -19,6 +25,9 @@ import {
 /** Desde este total una boleta debe identificar al comprador (igual que el backend). */
 const LIMITE_BOLETA_SIN_DOCUMENTO = 700;
 
+/** Desde más de este total una factura en soles puede estar sujeta a detracción (igual que el backend). */
+const MINIMO_DETRACCION = 700;
+
 interface Linea {
   clave: number;
   productoId: number | "";
@@ -30,44 +39,69 @@ export function FormularioEmision({
   clientes,
   productos,
   boletasPorResumen,
+  servicios,
+  cuentaDetracciones,
 }: {
   series: Serie[];
   clientes: Cliente[];
   productos: Producto[];
   /** La empresa informa las boletas en el resumen diario: no se envían al emitir. */
   boletasPorResumen: boolean;
+  /** Servicios sujetos a detracción, con su porcentaje. */
+  servicios: ServicioDetraccion[];
+  cuentaDetracciones: string | null;
 }) {
   const idBase = useId();
   const [serie, setSerie] = useState(series[0]?.codigo ?? "");
   const [clienteId, setClienteId] = useState<number | "">("");
-  const [lineas, setLineas] = useState<Linea[]>([{ clave: 0, productoId: "", cantidad: "1" }]);
+  const [lineas, setLineas] = useState<Linea[]>([
+    { clave: 0, productoId: "", cantidad: "1" },
+  ]);
   // La moneda del comprobante es la de sus productos: solo se ofrecen los de la moneda elegida.
   const [moneda, setMoneda] = useState<Moneda>("PEN");
-  const monedasConProductos = (Object.keys(MONEDAS) as Moneda[]).filter((m) => productos.some((p) => p.moneda === m));
+  const monedasConProductos = (Object.keys(MONEDAS) as Moneda[]).filter((m) =>
+    productos.some((p) => p.moneda === m),
+  );
   const productosDeLaMoneda = productos.filter((p) => p.moneda === moneda);
   const [enviarAhora, setEnviarAhora] = useState(true);
+  const [codigoDetraccion, setCodigoDetraccion] = useState("");
   const [error, setError] = useState<string>();
   const [emitiendo, iniciar] = useTransition();
 
   const serieActual = series.find((s) => s.codigo === serie);
   const esFactura = serieActual?.tipo === "Factura";
   const vaPorResumen = !esFactura && boletasPorResumen;
-  const clientesPermitidos = esFactura ? clientes.filter((c) => c.tipoDocumento === "Ruc") : clientes;
+  const clientesPermitidos = esFactura
+    ? clientes.filter((c) => c.tipoDocumento === "Ruc")
+    : clientes;
   const cliente = clientes.find((c) => c.id === clienteId);
 
   const calculo = useMemo(() => {
     const filas = lineas.map((l) => {
       const producto = productos.find((p) => p.id === l.productoId);
       const cantidad = Number(l.cantidad.replace(",", "."));
-      if (!producto || !(cantidad > 0)) return { producto, cantidad, valorVenta: 0, igv: 0 };
+      if (!producto || !(cantidad > 0))
+        return { producto, cantidad, valorVenta: 0, igv: 0 };
       // Igual que el backend: solo lo gravado lleva IGV, y se cobra cantidad × precio con IGV.
-      const { valorVenta, igv } = montosLinea(producto.afectacion, cantidad, producto.valorUnitario, producto.precioUnitario);
+      const { valorVenta, igv } = montosLinea(
+        producto.afectacion,
+        cantidad,
+        producto.valorUnitario,
+        producto.precioUnitario,
+      );
       return { producto, cantidad, valorVenta, igv };
     });
-    const operaciones = (Object.keys(AFECTACIONES) as Afectacion[]).map((a) => ({
-      afectacion: a,
-      valor: redondear(filas.reduce((s, f) => s + (f.producto?.afectacion === a ? f.valorVenta : 0), 0)),
-    }));
+    const operaciones = (Object.keys(AFECTACIONES) as Afectacion[]).map(
+      (a) => ({
+        afectacion: a,
+        valor: redondear(
+          filas.reduce(
+            (s, f) => s + (f.producto?.afectacion === a ? f.valorVenta : 0),
+            0,
+          ),
+        ),
+      }),
+    );
     const valor = redondear(operaciones.reduce((s, o) => s + o.valor, 0));
     const igv = redondear(filas.reduce((s, f) => s + f.igv, 0));
     return { filas, operaciones, igv, total: redondear(valor + igv) };
@@ -83,29 +117,51 @@ export function FormularioEmision({
       ? `Una boleta mayor a S/ ${LIMITE_BOLETA_SIN_DOCUMENTO} debe identificar al comprador con DNI o RUC.`
       : `Una boleta en dólares debe identificar al comprador con DNI o RUC: el límite es de S/ ${LIMITE_BOLETA_SIN_DOCUMENTO} y el sistema no lleva tipo de cambio.`;
 
+  // La detracción solo cabe en facturas en soles de más de S/ 700; si deja de caber, se ignora lo elegido.
+  const admiteDetraccion =
+    esFactura && moneda === "PEN" && calculo.total > MINIMO_DETRACCION;
+  const servicio = admiteDetraccion
+    ? servicios.find((s) => s.codigo === codigoDetraccion)
+    : undefined;
+  const montoDetraccion = servicio
+    ? redondear((calculo.total * servicio.porcentaje) / 100)
+    : 0;
+
   const cambiarMoneda = (nueva: Moneda) => {
     setMoneda(nueva);
     // Las líneas con productos de la otra moneda se vacían; no se mezclan monedas.
     setLineas((ls) =>
-      ls.map((l) => (productos.find((p) => p.id === l.productoId)?.moneda === nueva ? l : { ...l, productoId: "" })),
+      ls.map((l) =>
+        productos.find((p) => p.id === l.productoId)?.moneda === nueva
+          ? l
+          : { ...l, productoId: "" },
+      ),
     );
   };
 
   const cambiarSerie = (codigo: string) => {
     setSerie(codigo);
     const nueva = series.find((s) => s.codigo === codigo);
-    if (nueva?.tipo === "Factura" && cliente && cliente.tipoDocumento !== "Ruc") setClienteId("");
+    if (nueva?.tipo === "Factura" && cliente && cliente.tipoDocumento !== "Ruc")
+      setClienteId("");
   };
 
   const actualizar = (clave: number, cambios: Partial<Linea>) =>
-    setLineas((ls) => ls.map((l) => (l.clave === clave ? { ...l, ...cambios } : l)));
+    setLineas((ls) =>
+      ls.map((l) => (l.clave === clave ? { ...l, ...cambios } : l)),
+    );
 
   const validar = (): string | undefined => {
     if (!serieActual) return "Elige una serie.";
-    if (!cliente) return esFactura ? "Elige un cliente con RUC." : "Elige un cliente.";
-    if (calculo.filas.some((f) => !f.producto)) return "Cada línea debe tener un producto.";
-    if (calculo.filas.some((f) => !(f.cantidad > 0))) return "Las cantidades deben ser mayores que cero.";
+    if (!cliente)
+      return esFactura ? "Elige un cliente con RUC." : "Elige un cliente.";
+    if (calculo.filas.some((f) => !f.producto))
+      return "Cada línea debe tener un producto.";
+    if (calculo.filas.some((f) => !(f.cantidad > 0)))
+      return "Las cantidades deben ser mayores que cero.";
     if (boletaSinDocumentoExcedida) return avisoBoleta;
+    if (servicio && !cuentaDetracciones)
+      return "Registra primero la cuenta de detracciones de la empresa.";
   };
 
   const emitir = (e: React.FormEvent) => {
@@ -118,7 +174,11 @@ export function FormularioEmision({
       const r = await emitirComprobante({
         serie,
         clienteId: Number(clienteId),
-        items: calculo.filas.map((f) => ({ productoId: f.producto!.id, cantidad: f.cantidad })),
+        items: calculo.filas.map((f) => ({
+          productoId: f.producto!.id,
+          cantidad: f.cantidad,
+        })),
+        detraccion: servicio?.codigo,
         enviarAhora: enviarAhora && !vaPorResumen,
       });
       if (r?.error) setError(r.error);
@@ -126,7 +186,10 @@ export function FormularioEmision({
   };
 
   return (
-    <form onSubmit={emitir} className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+    <form
+      onSubmit={emitir}
+      className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_320px]"
+    >
       <div className="space-y-6">
         <fieldset className="tarjeta p-5">
           <legend className="sr-only">Tipo de comprobante</legend>
@@ -149,8 +212,12 @@ export function FormularioEmision({
                   onChange={() => cambiarSerie(s.codigo)}
                   className="sr-only"
                 />
-                <span className="block font-semibold text-texto">{s.tipo === "Factura" ? "Factura" : "Boleta de venta"}</span>
-                <span className="mt-1 block text-sm text-texto-suave">Le toca el número</span>
+                <span className="block font-semibold text-texto">
+                  {s.tipo === "Factura" ? "Factura" : "Boleta de venta"}
+                </span>
+                <span className="mt-1 block text-sm text-texto-suave">
+                  Le toca el número
+                </span>
                 <span className="numero block text-xl font-bold text-numeradora">
                   {s.codigo}-{s.ultimoCorrelativo + 1}
                 </span>
@@ -162,7 +229,12 @@ export function FormularioEmision({
         <section className="tarjeta p-5">
           <div className="mb-1 flex items-baseline justify-between">
             <label htmlFor={`${idBase}-cliente`} className="etiqueta">
-              Cliente {esFactura && <span className="font-normal text-texto-suave">(solo con RUC)</span>}
+              Cliente{" "}
+              {esFactura && (
+                <span className="font-normal text-texto-suave">
+                  (solo con RUC)
+                </span>
+              )}
             </label>
             <Link href="/clientes" className="enlace text-sm">
               Registrar cliente
@@ -172,17 +244,24 @@ export function FormularioEmision({
             id={`${idBase}-cliente`}
             className="campo"
             value={clienteId}
-            onChange={(e) => setClienteId(e.target.value ? Number(e.target.value) : "")}
+            onChange={(e) =>
+              setClienteId(e.target.value ? Number(e.target.value) : "")
+            }
           >
             <option value="">Elige un cliente…</option>
             {clientesPermitidos.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.razonSocial}
-                {c.tipoDocumento !== "SinDocumento" && `, ${TIPOS_DOCUMENTO[c.tipoDocumento]} ${c.numeroDocumento}`}
+                {c.tipoDocumento !== "SinDocumento" &&
+                  `, ${TIPOS_DOCUMENTO[c.tipoDocumento]} ${c.numeroDocumento}`}
               </option>
             ))}
           </select>
-          {cliente?.direccion && <p className="mt-2 text-[13px] text-texto-suave">{cliente.direccion}</p>}
+          {cliente?.direccion && (
+            <p className="mt-2 text-[13px] text-texto-suave">
+              {cliente.direccion}
+            </p>
+          )}
         </section>
 
         <section className="tarjeta overflow-x-auto">
@@ -199,7 +278,9 @@ export function FormularioEmision({
                     <label
                       key={m}
                       className={`cursor-pointer rounded-[3px] px-2.5 py-1 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-sello ${
-                        moneda === m ? "bg-tinta font-semibold text-hoja" : "text-texto-suave hover:text-texto"
+                        moneda === m
+                          ? "bg-tinta font-semibold text-hoja"
+                          : "text-texto-suave hover:text-texto"
                       }`}
                     >
                       <input
@@ -210,7 +291,8 @@ export function FormularioEmision({
                         onChange={() => cambiarMoneda(m)}
                         className="sr-only"
                       />
-                      <span className="monto">{MONEDAS[m].simbolo}</span> {MONEDAS[m].nombre.toLowerCase()}
+                      <span className="monto">{MONEDAS[m].simbolo}</span>{" "}
+                      {MONEDAS[m].nombre.toLowerCase()}
                     </label>
                   ))}
                 </span>
@@ -242,12 +324,20 @@ export function FormularioEmision({
                         aria-label={`Producto de la línea ${i + 1}`}
                         className="campo min-w-52"
                         value={l.productoId}
-                        onChange={(e) => actualizar(l.clave, { productoId: e.target.value ? Number(e.target.value) : "" })}
+                        onChange={(e) =>
+                          actualizar(l.clave, {
+                            productoId: e.target.value
+                              ? Number(e.target.value)
+                              : "",
+                          })
+                        }
                       >
                         <option value="">Elige un producto…</option>
                         {productosDeLaMoneda.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.descripcion} ({p.codigo}){p.afectacion !== "Gravado" && `, ${AFECTACIONES[p.afectacion].nombre.toLowerCase()}`}
+                            {p.descripcion} ({p.codigo})
+                            {p.afectacion !== "Gravado" &&
+                              `, ${AFECTACIONES[p.afectacion].nombre.toLowerCase()}`}
                           </option>
                         ))}
                       </select>
@@ -259,25 +349,36 @@ export function FormularioEmision({
                           className="campo monto text-right"
                           inputMode="decimal"
                           value={l.cantidad}
-                          onChange={(e) => actualizar(l.clave, { cantidad: e.target.value })}
+                          onChange={(e) =>
+                            actualizar(l.clave, { cantidad: e.target.value })
+                          }
                         />
                       </div>
                       {fila.producto && (
                         <span className="mt-0.5 block text-right text-[13px] text-texto-suave">
-                          {UNIDADES[fila.producto.unidadMedida] ?? fila.producto.unidadMedida}
+                          {UNIDADES[fila.producto.unidadMedida] ??
+                            fila.producto.unidadMedida}
                         </span>
                       )}
                     </td>
                     <td className="monto text-right whitespace-nowrap text-texto-suave">
-                      {fila.producto ? formatoMonto(fila.producto.precioUnitario, moneda) : "—"}
+                      {fila.producto
+                        ? formatoMonto(fila.producto.precioUnitario, moneda)
+                        : "—"}
                     </td>
                     <td className="monto text-right whitespace-nowrap font-semibold">
-                      {fila.valorVenta ? formatoMonto(fila.valorVenta + fila.igv, moneda) : "—"}
+                      {fila.valorVenta
+                        ? formatoMonto(fila.valorVenta + fila.igv, moneda)
+                        : "—"}
                     </td>
                     <td className="text-center">
                       <button
                         type="button"
-                        onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))}
+                        onClick={() =>
+                          setLineas((ls) =>
+                            ls.filter((x) => x.clave !== l.clave),
+                          )
+                        }
                         disabled={lineas.length === 1}
                         aria-label={`Quitar la línea ${i + 1}`}
                         className="rounded p-1 text-texto-suave hover:bg-papel hover:text-rechazado disabled:invisible"
@@ -295,7 +396,14 @@ export function FormularioEmision({
               type="button"
               className="enlace text-sm"
               onClick={() =>
-                setLineas((ls) => [...ls, { clave: Math.max(...ls.map((x) => x.clave)) + 1, productoId: "", cantidad: "1" }])
+                setLineas((ls) => [
+                  ...ls,
+                  {
+                    clave: Math.max(...ls.map((x) => x.clave)) + 1,
+                    productoId: "",
+                    cantidad: "1",
+                  },
+                ])
               }
             >
               Agregar otra línea
@@ -312,7 +420,10 @@ export function FormularioEmision({
               // La gravada va siempre; exonerada e inafecta, solo si hay.
               .filter((o) => o.afectacion === "Gravado" || o.valor > 0)
               .map((o) => (
-                <div key={o.afectacion} className="flex justify-between text-texto-suave">
+                <div
+                  key={o.afectacion}
+                  className="flex justify-between text-texto-suave"
+                >
                   <dt>{AFECTACIONES[o.afectacion].operacion}</dt>
                   <dd>{formatoMonto(o.valor, moneda)}</dd>
                 </div>
@@ -323,15 +434,63 @@ export function FormularioEmision({
             </div>
             <div className="flex justify-between border-t-[3px] border-double border-renglon pt-2 text-xl font-bold text-texto">
               <dt>Total</dt>
-              <dd className="total-final">{formatoMonto(calculo.total, moneda)}</dd>
+              <dd className="total-final">
+                {formatoMonto(calculo.total, moneda)}
+              </dd>
             </div>
           </dl>
 
           {boletaSinDocumentoExcedida && <Aviso>{avisoBoleta}</Aviso>}
 
+          {admiteDetraccion && (
+            <div className="space-y-2 border-t border-renglon-suave pt-4">
+              <label htmlFor={`${idBase}-detraccion`} className="etiqueta">
+                Detracción
+              </label>
+              <select
+                id={`${idBase}-detraccion`}
+                className="campo"
+                value={servicio?.codigo ?? ""}
+                onChange={(e) => setCodigoDetraccion(e.target.value)}
+              >
+                <option value="">No está sujeta</option>
+                {servicios.map((s) => (
+                  <option key={s.codigo} value={s.codigo}>
+                    {s.descripcion} ({s.porcentaje} %)
+                  </option>
+                ))}
+              </select>
+              {!servicio ? (
+                <p className="text-[13px] text-texto-suave">
+                  Pasa de S/ {MINIMO_DETRACCION}: si es un servicio sujeto al
+                  SPOT, elige cuál.
+                </p>
+              ) : cuentaDetracciones ? (
+                <p className="text-[13px] text-texto-suave">
+                  El cliente deposita{" "}
+                  <span className="monto font-semibold text-texto">
+                    {formatoMonto(montoDetraccion)}
+                  </span>{" "}
+                  en la cuenta{" "}
+                  <span className="monto whitespace-nowrap text-texto">{cuentaDetracciones}</span>{" "}
+                  del Banco de la Nación y te paga el resto.
+                </p>
+              ) : (
+                <Aviso>
+                  La empresa no tiene cuenta de detracciones.{" "}
+                  <Link href="/empresa" className="enlace">
+                    Regístrala
+                  </Link>{" "}
+                  para emitir esta factura.
+                </Aviso>
+              )}
+            </div>
+          )}
+
           {vaPorResumen ? (
             <p className="text-sm text-texto-suave">
-              Va a SUNAT en el resumen diario de hoy, junto con las demás boletas. Se envía desde{" "}
+              Va a SUNAT en el resumen diario de hoy, junto con las demás
+              boletas. Se envía desde{" "}
               <Link href="/resumenes" className="enlace">
                 Resumen diario
               </Link>{" "}
@@ -347,18 +506,27 @@ export function FormularioEmision({
               />
               <span>
                 Enviar a SUNAT al emitir
-                <span className="block text-[13px] text-texto-suave">Si no, se envía automáticamente en unos segundos.</span>
+                <span className="block text-[13px] text-texto-suave">
+                  Si no, se envía automáticamente en unos segundos.
+                </span>
               </span>
             </label>
           )}
 
           {error && <Aviso>{error}</Aviso>}
 
-          <button type="submit" className="boton w-full py-2.5" disabled={emitiendo}>
-            {emitiendo ? "Emitiendo…" : `Emitir ${esFactura ? "factura" : "boleta"}`}
+          <button
+            type="submit"
+            className="boton w-full py-2.5"
+            disabled={emitiendo}
+          >
+            {emitiendo
+              ? "Emitiendo…"
+              : `Emitir ${esFactura ? "factura" : "boleta"}`}
           </button>
           <p className="text-[13px] text-texto-suave">
-            Al emitir se firma el comprobante y se consume el número. Un comprobante emitido no se puede editar.
+            Al emitir se firma el comprobante y se consume el número. Un
+            comprobante emitido no se puede editar.
           </p>
         </div>
       </aside>

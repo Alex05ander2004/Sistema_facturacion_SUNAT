@@ -2,7 +2,15 @@
 
 import { refresh } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { type Afectacion, api, ErrorApi, type ModoEnvioBoletas, type MotivoDebito, type MotivoNota, type TipoDocumento } from "@/lib/api";
+import {
+  type Afectacion,
+  api,
+  ErrorApi,
+  type ModoEnvioBoletas,
+  type MotivoDebito,
+  type MotivoNota,
+  type TipoDocumento,
+} from "@/lib/api";
 import { borrarSesion, guardarSesion } from "@/lib/sesion";
 import { destinoSeguro, type Rol } from "@/lib/token";
 
@@ -11,11 +19,16 @@ import { destinoSeguro, type Rol } from "@/lib/token";
  * Devuelven { error } con el motivo que dio la API para mostrarlo en el formulario.
  * Cada llamada lleva el token de la cookie de sesión; la API decide si se permite.
  */
-export type Resultado = { error?: string; ok?: string; valores?: Record<string, string> } | undefined;
+export type Resultado =
+  { error?: string; ok?: string; valores?: Record<string, string> } | undefined;
 
 /** Valores enviados, para devolverlos al formulario si hubo error (React lo limpia tras la acción). */
 const valoresDe = (datos: FormData) =>
-  Object.fromEntries([...datos.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, String(v)]));
+  Object.fromEntries(
+    [...datos.entries()]
+      .filter(([k]) => !k.startsWith("$"))
+      .map(([k, v]) => [k, String(v)]),
+  );
 
 const motivo = (e: unknown) => {
   // Deja pasar las redirecciones de Next.js (por ejemplo, a /ingresar si venció la sesión).
@@ -23,11 +36,17 @@ const motivo = (e: unknown) => {
   return e instanceof ErrorApi ? e.message : "Ocurrió un error inesperado.";
 };
 
-const texto = (datos: FormData, campo: string) => String(datos.get(campo) ?? "");
+const texto = (datos: FormData, campo: string) =>
+  String(datos.get(campo) ?? "");
 
-export async function ingresar(_: Resultado, datos: FormData): Promise<Resultado> {
+export async function ingresar(
+  _: Resultado,
+  datos: FormData,
+): Promise<Resultado> {
   try {
-    await guardarSesion(await api.ingresar(texto(datos, "correo"), texto(datos, "clave")));
+    await guardarSesion(
+      await api.ingresar(texto(datos, "correo"), texto(datos, "clave")),
+    );
   } catch (e) {
     // La contraseña nunca vuelve al formulario.
     return { error: motivo(e), valores: { correo: texto(datos, "correo") } };
@@ -40,19 +59,32 @@ export async function salir() {
   redirect("/ingresar");
 }
 
-export async function cambiarClave(_: Resultado, datos: FormData): Promise<Resultado> {
+export async function cambiarClave(
+  _: Resultado,
+  datos: FormData,
+): Promise<Resultado> {
   if (texto(datos, "claveNueva") !== texto(datos, "confirmacion"))
     return { error: "La nueva contraseña y su confirmación no coinciden." };
   try {
     // La API devuelve un token nuevo: las otras sesiones se cierran, esta sigue.
-    await guardarSesion(await api.cambiarClave(texto(datos, "claveActual"), texto(datos, "claveNueva")));
-    return { ok: "Contraseña cambiada. Se cerraron tus sesiones en otros equipos." };
+    await guardarSesion(
+      await api.cambiarClave(
+        texto(datos, "claveActual"),
+        texto(datos, "claveNueva"),
+      ),
+    );
+    return {
+      ok: "Contraseña cambiada. Se cerraron tus sesiones en otros equipos.",
+    };
   } catch (e) {
     return { error: motivo(e) };
   }
 }
 
-export async function crearUsuario(_: Resultado, datos: FormData): Promise<Resultado> {
+export async function crearUsuario(
+  _: Resultado,
+  datos: FormData,
+): Promise<Resultado> {
   try {
     const u = await api.crearUsuario({
       nombre: texto(datos, "nombre"),
@@ -61,7 +93,9 @@ export async function crearUsuario(_: Resultado, datos: FormData): Promise<Resul
       clave: texto(datos, "clave"),
     });
     refresh();
-    return { ok: `Usuario ${u.correo} creado. Comparte la contraseña inicial por un medio seguro.` };
+    return {
+      ok: `Usuario ${u.correo} creado. Comparte la contraseña inicial por un medio seguro.`,
+    };
   } catch (e) {
     // La contraseña inicial no vuelve al formulario.
     const valores = valoresDe(datos);
@@ -70,7 +104,10 @@ export async function crearUsuario(_: Resultado, datos: FormData): Promise<Resul
   }
 }
 
-export async function cambiarEstadoUsuario(id: number, activo: boolean): Promise<Resultado> {
+export async function cambiarEstadoUsuario(
+  id: number,
+  activo: boolean,
+): Promise<Resultado> {
   try {
     await api.cambiarEstadoUsuario(id, activo);
     refresh();
@@ -85,7 +122,9 @@ export async function enviarComprobante(id: number): Promise<Resultado> {
     const c = await api.enviar(id);
     refresh();
     if (c.estado === "Pendiente")
-      return { error: `SUNAT no respondió: ${c.sunat.descripcion ?? "sin detalle"}. Se reintentará automáticamente.` };
+      return {
+        error: `SUNAT no respondió: ${c.sunat.descripcion ?? "sin detalle"}. Se reintentará automáticamente.`,
+      };
     return { ok: c.sunat.descripcion ?? `Estado: ${c.estado}` };
   } catch (e) {
     return { error: motivo(e) };
@@ -96,8 +135,11 @@ export async function consultarCdr(id: number): Promise<Resultado> {
   try {
     const r = await api.consultarCdr(id);
     refresh();
-    if (r.actualizado) return { ok: `SUNAT tenía el CDR. Estado: ${r.comprobante.estado}.` };
-    return { error: `SUNAT no devolvió el CDR${r.codigo ? ` (${r.codigo})` : ""}: ${r.mensaje}` };
+    if (r.actualizado)
+      return { ok: `SUNAT tenía el CDR. Estado: ${r.comprobante.estado}.` };
+    return {
+      error: `SUNAT no devolvió el CDR${r.codigo ? ` (${r.codigo})` : ""}: ${r.mensaje}`,
+    };
   } catch (e) {
     return { error: motivo(e) };
   }
@@ -107,13 +149,22 @@ export interface SolicitudEmision {
   serie: string;
   clienteId: number;
   items: { productoId: number; cantidad: number }[];
+  /** Código del servicio sujeto a detracción, si la factura lo está. */
+  detraccion?: string;
   enviarAhora: boolean;
 }
 
-export async function emitirComprobante(solicitud: SolicitudEmision): Promise<Resultado> {
+export async function emitirComprobante(
+  solicitud: SolicitudEmision,
+): Promise<Resultado> {
   let id: number;
   try {
-    const c = await api.emitir({ serie: solicitud.serie, clienteId: solicitud.clienteId, items: solicitud.items });
+    const c = await api.emitir({
+      serie: solicitud.serie,
+      clienteId: solicitud.clienteId,
+      items: solicitud.items,
+      detraccion: solicitud.detraccion,
+    });
     id = c.id;
   } catch (e) {
     return { error: motivo(e) };
@@ -136,15 +187,22 @@ export interface SolicitudNota {
   enviarAhora: boolean;
 }
 
-export async function emitirNotaCredito(solicitud: SolicitudNota): Promise<Resultado> {
+export async function emitirNotaCredito(
+  solicitud: SolicitudNota,
+): Promise<Resultado> {
   let id: number;
   try {
     const n = await api.emitirNota(solicitud.comprobanteId, {
       motivo: solicitud.motivo,
       sustento: solicitud.sustento,
-      items: solicitud.motivo === "DevolucionPorItem" ? solicitud.items : undefined,
-      importe: solicitud.motivo === "DescuentoGlobal" ? solicitud.importe : undefined,
-      descuentos: solicitud.motivo === "DescuentoPorItem" ? solicitud.descuentos : undefined,
+      items:
+        solicitud.motivo === "DevolucionPorItem" ? solicitud.items : undefined,
+      importe:
+        solicitud.motivo === "DescuentoGlobal" ? solicitud.importe : undefined,
+      descuentos:
+        solicitud.motivo === "DescuentoPorItem"
+          ? solicitud.descuentos
+          : undefined,
     });
     id = n.id;
   } catch (e) {
@@ -159,15 +217,28 @@ export interface SolicitudNotaDebito {
   comprobanteId: number;
   motivo: MotivoDebito;
   sustento: string;
-  conceptos: { descripcion: string; cantidad: number; valorUnitario: number; afectacion: Afectacion }[];
+  conceptos: {
+    descripcion: string;
+    cantidad: number;
+    valorUnitario: number;
+    afectacion: Afectacion;
+  }[];
   enviarAhora: boolean;
 }
 
-export async function emitirNotaDebito(solicitud: SolicitudNotaDebito): Promise<Resultado> {
+export async function emitirNotaDebito(
+  solicitud: SolicitudNotaDebito,
+): Promise<Resultado> {
   let id: number;
   try {
     const { motivo: m, sustento, conceptos } = solicitud;
-    id = (await api.emitirNotaDebito(solicitud.comprobanteId, { motivo: m, sustento, conceptos })).id;
+    id = (
+      await api.emitirNotaDebito(solicitud.comprobanteId, {
+        motivo: m,
+        sustento,
+        conceptos,
+      })
+    ).id;
   } catch (e) {
     return { error: motivo(e) };
   }
@@ -177,7 +248,10 @@ export async function emitirNotaDebito(solicitud: SolicitudNotaDebito): Promise<
 }
 
 /** Comunica la baja a SUNAT y vuelve al comprobante, donde se ve la respuesta. */
-export async function darDeBaja(comprobanteId: number, motivoBaja: string): Promise<Resultado> {
+export async function darDeBaja(
+  comprobanteId: number,
+  motivoBaja: string,
+): Promise<Resultado> {
   try {
     await api.darDeBaja(comprobanteId, motivoBaja);
   } catch (e) {
@@ -192,7 +266,9 @@ export async function procesarBaja(id: number): Promise<Resultado> {
     const b = await api.procesarBaja(id);
     refresh();
     return b.estado === "EnProceso"
-      ? { ok: "SUNAT todavía la está procesando. Vuelve a consultar en un momento." }
+      ? {
+          ok: "SUNAT todavía la está procesando. Vuelve a consultar en un momento.",
+        }
       : { ok: `Comunicación ${b.identificador}: ${b.descripcion ?? b.estado}` };
   } catch (e) {
     return { error: motivo(e) };
@@ -200,7 +276,9 @@ export async function procesarBaja(id: number): Promise<Resultado> {
 }
 
 /** Informa a SUNAT las boletas pendientes de esa fecha en un resumen diario y abre el resumen. */
-export async function informarResumen(fechaEmision: string): Promise<Resultado> {
+export async function informarResumen(
+  fechaEmision: string,
+): Promise<Resultado> {
   let id: number;
   try {
     id = (await api.informarResumen(fechaEmision)).id;
@@ -216,15 +294,39 @@ export async function procesarResumen(id: number): Promise<Resultado> {
     const r = await api.procesarResumen(id);
     refresh();
     return r.estado === "EnProceso"
-      ? { ok: "SUNAT todavía lo está procesando. Vuelve a consultar en un momento." }
+      ? {
+          ok: "SUNAT todavía lo está procesando. Vuelve a consultar en un momento.",
+        }
       : { ok: `Resumen ${r.identificador}: ${r.descripcion ?? r.estado}` };
   } catch (e) {
     return { error: motivo(e) };
   }
 }
 
-export async function cambiarEnvioBoletas(_: Resultado, datos: FormData): Promise<Resultado> {
-  const modo: ModoEnvioBoletas = datos.get("modo") === "ResumenDiario" ? "ResumenDiario" : "Individual";
+export async function cambiarCuentaDetracciones(
+  _: Resultado,
+  datos: FormData,
+): Promise<Resultado> {
+  const cuenta = String(datos.get("cuenta") ?? "").trim();
+  try {
+    await api.cambiarCuentaDetracciones(cuenta);
+    refresh();
+    return {
+      ok: cuenta
+        ? "Listo. Las facturas con detracción llevarán esta cuenta."
+        : "Listo. Sin cuenta registrada no se pueden emitir facturas con detracción.",
+    };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
+
+export async function cambiarEnvioBoletas(
+  _: Resultado,
+  datos: FormData,
+): Promise<Resultado> {
+  const modo: ModoEnvioBoletas =
+    datos.get("modo") === "ResumenDiario" ? "ResumenDiario" : "Individual";
   try {
     await api.cambiarEnvioBoletas(modo);
     refresh();
@@ -239,12 +341,18 @@ export async function cambiarEnvioBoletas(_: Resultado, datos: FormData): Promis
   }
 }
 
-export async function crearCliente(_: Resultado, datos: FormData): Promise<Resultado> {
+export async function crearCliente(
+  _: Resultado,
+  datos: FormData,
+): Promise<Resultado> {
   const tipoDocumento = String(datos.get("tipoDocumento")) as TipoDocumento;
   try {
     const c = await api.crearCliente({
       tipoDocumento,
-      numeroDocumento: tipoDocumento === "SinDocumento" ? "" : String(datos.get("numeroDocumento") ?? ""),
+      numeroDocumento:
+        tipoDocumento === "SinDocumento"
+          ? ""
+          : String(datos.get("numeroDocumento") ?? ""),
       razonSocial: String(datos.get("razonSocial") ?? ""),
       direccion: String(datos.get("direccion") ?? "") || null,
     });
@@ -255,10 +363,18 @@ export async function crearCliente(_: Resultado, datos: FormData): Promise<Resul
   }
 }
 
-export async function crearProducto(_: Resultado, datos: FormData): Promise<Resultado> {
-  const valorUnitario = Number(String(datos.get("valorUnitario") ?? "").replace(",", "."));
+export async function crearProducto(
+  _: Resultado,
+  datos: FormData,
+): Promise<Resultado> {
+  const valorUnitario = Number(
+    String(datos.get("valorUnitario") ?? "").replace(",", "."),
+  );
   if (!Number.isFinite(valorUnitario) || valorUnitario <= 0)
-    return { error: "El valor unitario debe ser un número mayor que cero.", valores: valoresDe(datos) };
+    return {
+      error: "El valor unitario debe ser un número mayor que cero.",
+      valores: valoresDe(datos),
+    };
   try {
     const p = await api.crearProducto({
       codigo: String(datos.get("codigo") ?? ""),
@@ -266,7 +382,12 @@ export async function crearProducto(_: Resultado, datos: FormData): Promise<Resu
       unidadMedida: String(datos.get("unidadMedida") ?? "NIU"),
       valorUnitario,
       moneda: datos.get("moneda") === "USD" ? "USD" : "PEN",
-      afectacion: datos.get("afectacion") === "Exonerado" ? "Exonerado" : datos.get("afectacion") === "Inafecto" ? "Inafecto" : "Gravado",
+      afectacion:
+        datos.get("afectacion") === "Exonerado"
+          ? "Exonerado"
+          : datos.get("afectacion") === "Inafecto"
+            ? "Inafecto"
+            : "Gravado",
     });
     refresh();
     return { ok: `Producto ${p.codigo} registrado.` };

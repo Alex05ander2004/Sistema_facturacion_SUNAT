@@ -36,6 +36,8 @@ export type ModoEnvioBoletas = "Individual" | "ResumenDiario";
 
 export interface Emisor {
   envioBoletas: ModoEnvioBoletas;
+  /** Cuenta de detracciones en el Banco de la Nación; sin ella no se emiten facturas con detracción. */
+  cuentaDetracciones: string | null;
   ruc: string;
   razonSocial: string;
   nombreComercial: string;
@@ -173,6 +175,21 @@ export interface ComprobanteDetalle {
     fecha: string;
     estado: EstadoBaja;
   }[];
+  /** Solo en facturas sujetas a detracción. El monto va en soles. */
+  detraccion: {
+    codigo: string;
+    descripcion: string;
+    porcentaje: number;
+    monto: number;
+    cuenta: string;
+  } | null;
+}
+
+/** Servicio sujeto a detracción (Anexo 3 del SPOT, catálogo 54). */
+export interface ServicioDetraccion {
+  codigo: string;
+  descripcion: string;
+  porcentaje: number;
 }
 
 /** Resumen diario (RC-AAAAMMDD-N) que informa boletas y notas de una fecha de emisión. */
@@ -394,6 +411,8 @@ export const api = {
     serie: string;
     clienteId: number;
     items: { productoId: number; cantidad: number }[];
+    /** Código del servicio sujeto a detracción. */
+    detraccion?: string;
   }) =>
     pedir<ComprobanteDetalle>("/api/comprobantes", {
       method: "POST",
@@ -450,6 +469,12 @@ export const api = {
     }),
   procesarBaja: (id: number) =>
     pedir<BajaDetalle>(`/api/bajas/${id}/procesar`, { method: "POST" }),
+  detracciones: () => pedir<ServicioDetraccion[]>("/api/detracciones"),
+  cambiarCuentaDetracciones: (cuenta: string) =>
+    pedir<Emisor>("/api/emisor/cuenta-detracciones", {
+      method: "PUT",
+      body: JSON.stringify({ cuenta }),
+    }),
   cambiarEnvioBoletas: (modo: ModoEnvioBoletas) =>
     pedir<Emisor>("/api/emisor/envio-boletas", {
       method: "PUT",

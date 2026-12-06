@@ -44,6 +44,11 @@ const ENLACES: Enlace[] = [
     soloAdministrador: true,
   },
   {
+    href: "/empresa",
+    etiqueta: "Empresa",
+    activo: (p) => p.startsWith("/empresa"),
+  },
+  {
     href: "/cuenta",
     etiqueta: "Mi cuenta",
     activo: (p) => p.startsWith("/cuenta"),

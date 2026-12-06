@@ -16,7 +16,7 @@ public static class DatosDemo
     {
         if (await db.Emisores.AnyAsync(ct)) return;
 
-        db.Emisores.Add(new Emisor
+        var emisor = new Emisor
         {
             Ruc = RucDemo,
             RazonSocial = "EMPRESA DEMO S.A.C.",
@@ -26,7 +26,10 @@ public static class DatosDemo
             Provincia = "AREQUIPA",
             Distrito = "AREQUIPA",
             Direccion = "CALLE FICTICIA 123",
-        });
+        };
+        // Cuenta ficticia: solo para que la demostración pueda emitir facturas con detracción.
+        emisor.CambiarCuentaDetracciones("00-000-123456");
+        db.Emisores.Add(emisor);
 
         db.Series.AddRange(
             Serie.Crear(TipoComprobante.Factura, "F001"),
@@ -83,7 +86,8 @@ public static class DatosDemo
             (3, Venta("F001", TipoDocumentoIdentidad.Ruc, ("CAF-001", 30m))),
             (2, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 1m), ("SAN-001", 6m))),
             (2, Venta("B001", TipoDocumentoIdentidad.Dni, ("LIB-001", 1m))),
-            (1, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 5m), ("CAF-001", 15m), ("SAN-001", 15m))),
+            // S/ 815.00 en servicios: sujeta a detracción del 12 % (demás servicios gravados con el IGV).
+            (1, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 5m), ("CAF-001", 15m), ("SAN-001", 15m)) with { Detraccion = "037" }),
             (0, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 3m), ("CAF-001", 12m), ("SAN-001", 12m))),
             (0, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("CAF-001", 2m), ("SAN-001", 1m))),
             (0, Venta("F001", TipoDocumentoIdentidad.Ruc, ("LIC-001", 1m))),

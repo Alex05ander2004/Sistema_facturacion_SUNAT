@@ -66,7 +66,7 @@ public sealed record ComprobanteDetalle(
     decimal TotalGravado, decimal TotalExonerado, decimal TotalInafecto, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
     DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas,
-    bool PorResumen, bool ResumenEnCurso, IReadOnlyList<ResumenVinculado> Resumenes)
+    bool PorResumen, bool ResumenEnCurso, IReadOnlyList<ResumenVinculado> Resumenes, DetraccionDetalle? Detraccion)
 {
     /// <summary>Detalle con las notas y las comunicaciones de baja del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
@@ -113,7 +113,10 @@ public sealed record ComprobanteDetalle(
         notas.Select(n => new NotaVinculada(
             n.Id, n.Tipo, n.Numero, n.FechaEmision, Motivo(n)?.Nombre ?? "", Motivo(n)?.Descripcion ?? "", n.Total, n.Estado)).ToList(),
         ComunicacionBaja.FechaLimite(c), c.BajaEnCurso, bajas.Select(BajaDetalle.Desde).ToList(),
-        c.PorResumen, c.ResumenEnCurso, resumenes);
+        c.PorResumen, c.ResumenEnCurso, resumenes,
+        c is { DetraccionCodigo: { } codigo, DetraccionPorcentaje: { } porcentaje, DetraccionMonto: { } monto, DetraccionCuenta: { } cuenta }
+            ? new DetraccionDetalle(codigo, Detracciones.Buscar(codigo)?.Descripcion ?? "", porcentaje, monto, cuenta)
+            : null);
 
     private static (string Nombre, string Codigo, string Descripcion)? Motivo(Comprobante c) => c switch
     {
@@ -152,6 +155,11 @@ public sealed record ResumenFila(
 public sealed record FechaPorInformar(DateOnly FechaEmision, int Pendientes, int EnError, DateOnly FechaLimite, IReadOnlyList<TotalMoneda> Totales);
 
 public sealed record TotalMoneda(string Moneda, decimal Total);
+
+/// <param name="Monto">En soles: lo que el cliente deposita en la cuenta del Banco de la Nación.</param>
+public sealed record DetraccionDetalle(string Codigo, string Descripcion, decimal Porcentaje, decimal Monto, string Cuenta);
+
+public sealed record CambioCuentaDetracciones(string? Cuenta);
 
 public sealed record NuevoResumen(DateOnly FechaEmision);
 
@@ -353,6 +361,23 @@ public static class Endpoints
             .WithSummary("Elegir cómo se informan a SUNAT las boletas y sus notas (solo administradores)")
             .WithDescription("Individual: cada una con sendBill, como las facturas. ResumenDiario: se agrupan por fecha de emisión "
                 + "en un resumen diario RC con estado 1. Aplica a lo que se emita desde ahora; lo ya emitido sigue como estaba.");
+
+        app.MapPut("/api/emisor/cuenta-detracciones", async (CambioCuentaDetracciones cambio, FacturacionDbContext db) =>
+            {
+                var emisor = await db.Emisores.SingleAsync();
+                emisor.CambiarCuentaDetracciones(cambio.Cuenta);
+                await db.SaveChangesAsync();
+                return emisor;
+            })
+            .RequireAuthorization(ConfiguracionSesion.PoliticaAdministrador)
+            .WithTags("Catálogos")
+            .WithSummary("Registrar la cuenta de detracciones de la empresa en el Banco de la Nación (solo administradores)")
+            .WithDescription("Va en cada factura sujeta a detracción. Vacía, la quita: desde entonces no se pueden emitir facturas con detracción.");
+
+        app.MapGet("/api/detracciones", () => Detracciones.Servicios)
+            .WithTags("Catálogos")
+            .WithSummary("Servicios sujetos a detracción que el sistema maneja, con su porcentaje")
+            .WithDescription($"Anexo 3 del SPOT (catálogo 54). Solo facturas en soles de más de S/ {Detracciones.MontoMinimo:0.00}.");
 
         var api = app.MapGroup("/api/resumenes").WithTags("Resumen diario");
 

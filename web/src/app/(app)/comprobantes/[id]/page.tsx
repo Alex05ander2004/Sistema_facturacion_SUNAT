@@ -2,7 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Cargando, EstadoSunat } from "@/components/ui";
-import { api, type BajaDetalle, type ComprobanteDetalle, ErrorApi } from "@/lib/api";
+import {
+  api,
+  type BajaDetalle,
+  type ComprobanteDetalle,
+  ErrorApi,
+} from "@/lib/api";
 import {
   AFECTACIONES,
   ESTADOS,
@@ -33,27 +38,40 @@ async function cargar(id: string) {
   }
 }
 
-export default function DetalleComprobante({ params }: PageProps<"/comprobantes/[id]">) {
+export default function DetalleComprobante({
+  params,
+}: PageProps<"/comprobantes/[id]">) {
   return (
     <>
       <Link href="/comprobantes" className="enlace text-sm">
         Volver a comprobantes
       </Link>
-      <Suspense fallback={<div className="mt-4"><Cargando filas={8} /></div>}>
+      <Suspense
+        fallback={
+          <div className="mt-4">
+            <Cargando filas={8} />
+          </div>
+        }
+      >
         <Detalle params={params} />
       </Suspense>
     </>
   );
 }
 
-async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params">) {
+async function Detalle({
+  params,
+}: Pick<PageProps<"/comprobantes/[id]">, "params">) {
   const c = await cargar((await params).id);
   const archivo = (tipo: string) => `/comprobantes/${c.id}/archivo/${tipo}`;
   // Una nota de crédito resta del comprobante que modifica: sus importes van en rojo entre paréntesis.
   const esCredito = c.tipo === "NotaCredito";
   const esNota = esCredito || c.tipo === "NotaDebito";
   const hayDevoluciones = c.lineas.some((l) => l.acreditado > 0);
-  const bajaAceptada = c.estado === "Anulado" ? c.bajas.find((b) => b.estado === "Aceptada") : undefined;
+  const bajaAceptada =
+    c.estado === "Anulado"
+      ? c.bajas.find((b) => b.estado === "Aceptada")
+      : undefined;
 
   return (
     <>
@@ -63,18 +81,25 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
           <span className="block text-lg font-semibold text-texto-suave">
             {TIPOS_COMPROBANTE[c.tipo].largo}
           </span>
-          <span className="numero text-[40px] font-bold text-numeradora">{c.numero}</span>
+          <span className="numero text-[40px] font-bold text-numeradora">
+            {c.numero}
+          </span>
         </h1>
         <div className="flex items-center gap-3 pb-1.5">
           <EstadoSunat estado={c.estado} />
-          <span className="text-texto-suave">Emitida el {formatoFecha(c.fechaEmision)}</span>
+          <span className="text-texto-suave">
+            Emitida el {formatoFecha(c.fechaEmision)}
+          </span>
         </div>
         {/* Dado de baja: el sello de "anulado" que se estampa sobre la hoja del talonario. */}
         {bajaAceptada && (
           <p className="sello-baja ml-auto">
-            <span className="block text-lg leading-tight font-bold">Dada de baja</span>
+            <span className="block text-lg leading-tight font-bold">
+              Dada de baja
+            </span>
             <span className="numero block text-[13px]">
-              {bajaAceptada.identificador}, el {formatoFecha(bajaAceptada.fecha)}
+              {bajaAceptada.identificador}, el{" "}
+              {formatoFecha(bajaAceptada.fecha)}
             </span>
           </p>
         )}
@@ -83,7 +108,11 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-6">
           <section className="tarjeta grid gap-4 p-5 sm:grid-cols-3">
-            <Dato etiqueta="Cliente" valor={c.clienteRazonSocial} className="sm:col-span-2" />
+            <Dato
+              etiqueta="Cliente"
+              valor={c.clienteRazonSocial}
+              className="sm:col-span-2"
+            />
             <Dato
               etiqueta="Documento"
               valor={
@@ -101,7 +130,9 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
               <thead>
                 <tr>
                   <th>Descripción</th>
-                  <th className="text-right">{esCredito ? "Cantidad acreditada" : "Cantidad"}</th>
+                  <th className="text-right">
+                    {esCredito ? "Cantidad acreditada" : "Cantidad"}
+                  </th>
                   {hayDevoluciones && <th className="text-right">Devuelto</th>}
                   <th className="text-right">Precio unit.</th>
                   <th className="text-right">Valor venta</th>
@@ -113,34 +144,81 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
                   <tr key={l.orden}>
                     <td className="min-w-44">
                       {l.descripcion}
-                      {l.codigo && <span className="block text-[13px] text-texto-suave">{l.codigo}</span>}
+                      {l.codigo && (
+                        <span className="block text-[13px] text-texto-suave">
+                          {l.codigo}
+                        </span>
+                      )}
                       {l.afectacion !== "Gravado" && (
-                        <span className="block text-[13px] text-sello">{AFECTACIONES[l.afectacion].nombre}, sin IGV</span>
+                        <span className="block text-[13px] text-sello">
+                          {AFECTACIONES[l.afectacion].nombre}, sin IGV
+                        </span>
                       )}
                     </td>
                     <td className="monto text-right whitespace-nowrap">
-                      {l.cantidad} <span className="text-[13px] text-texto-suave">{UNIDADES[l.unidadMedida] ?? l.unidadMedida}</span>
+                      {l.cantidad}{" "}
+                      <span className="text-[13px] text-texto-suave">
+                        {UNIDADES[l.unidadMedida] ?? l.unidadMedida}
+                      </span>
                     </td>
                     {hayDevoluciones && (
-                      <td className={`monto text-right whitespace-nowrap ${l.acreditado > 0 ? "text-numeradora" : "text-texto-suave"}`}>
-                        {l.acreditado > 0 ? (l.acreditado === l.cantidad ? "Todo" : l.acreditado) : "—"}
+                      <td
+                        className={`monto text-right whitespace-nowrap ${l.acreditado > 0 ? "text-numeradora" : "text-texto-suave"}`}
+                      >
+                        {l.acreditado > 0
+                          ? l.acreditado === l.cantidad
+                            ? "Todo"
+                            : l.acreditado
+                          : "—"}
                       </td>
                     )}
-                    <td className="monto text-right whitespace-nowrap">{formatoMonto(l.precioUnitario, c.moneda)}</td>
-                    <td className="monto text-right whitespace-nowrap">{formatoMonto(l.valorVenta, c.moneda)}</td>
-                    <td className="monto text-right whitespace-nowrap">{formatoMonto(l.igv, c.moneda)}</td>
+                    <td className="monto text-right whitespace-nowrap">
+                      {formatoMonto(l.precioUnitario, c.moneda)}
+                    </td>
+                    <td className="monto text-right whitespace-nowrap">
+                      {formatoMonto(l.valorVenta, c.moneda)}
+                    </td>
+                    <td className="monto text-right whitespace-nowrap">
+                      {formatoMonto(l.igv, c.moneda)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <dl className="monto ml-auto w-72 space-y-1.5 border-t-[3px] border-double border-renglon px-4 py-3">
-              <Total moneda={c.moneda} etiqueta="Op. gravada" valor={c.totalGravado} />
-              {c.totalExonerado > 0 && <Total moneda={c.moneda} etiqueta="Op. exonerada" valor={c.totalExonerado} />}
-              {c.totalInafecto > 0 && <Total moneda={c.moneda} etiqueta="Op. inafecta" valor={c.totalInafecto} />}
-              <Total moneda={c.moneda} etiqueta="IGV (18%)" valor={c.totalIgv} />
               <Total
                 moneda={c.moneda}
-                etiqueta={esCredito ? "Importe acreditado" : c.tipo === "NotaDebito" ? "Importe a cobrar" : "Importe total"}
+                etiqueta="Op. gravada"
+                valor={c.totalGravado}
+              />
+              {c.totalExonerado > 0 && (
+                <Total
+                  moneda={c.moneda}
+                  etiqueta="Op. exonerada"
+                  valor={c.totalExonerado}
+                />
+              )}
+              {c.totalInafecto > 0 && (
+                <Total
+                  moneda={c.moneda}
+                  etiqueta="Op. inafecta"
+                  valor={c.totalInafecto}
+                />
+              )}
+              <Total
+                moneda={c.moneda}
+                etiqueta="IGV (18%)"
+                valor={c.totalIgv}
+              />
+              <Total
+                moneda={c.moneda}
+                etiqueta={
+                  esCredito
+                    ? "Importe acreditado"
+                    : c.tipo === "NotaDebito"
+                      ? "Importe a cobrar"
+                      : "Importe total"
+                }
                 valor={c.total}
                 fuerte
                 credito={esCredito}
@@ -148,21 +226,37 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
             </dl>
           </section>
 
+          {c.detraccion && <Detraccion d={c.detraccion} />}
+
           <section className="tarjeta overflow-x-auto">
             <h2 className="border-b border-renglon px-4 py-2.5 font-bold text-texto">
               Representación impresa
             </h2>
-            <iframe src={archivo("pdf")} title={`PDF de ${c.numero}`} className="h-[720px] w-full bg-papel" />
+            <iframe
+              src={archivo("pdf")}
+              title={`PDF de ${c.numero}`}
+              className="h-[720px] w-full bg-papel"
+            />
           </section>
         </div>
 
         <aside className="space-y-6">
           <section className="tarjeta space-y-4 p-5">
             <h2 className="font-bold text-texto">Respuesta de SUNAT</h2>
-            {c.porResumen ? <PorResumen c={c} /> : <p className="text-sm text-texto-suave">{ESTADOS[c.estado].ayuda}</p>}
+            {c.porResumen ? (
+              <PorResumen c={c} />
+            ) : (
+              <p className="text-sm text-texto-suave">
+                {ESTADOS[c.estado].ayuda}
+              </p>
+            )}
             {c.sunat.descripcion && (
               <div className="rounded-[3px] border border-renglon-suave bg-papel/60 p-3 text-[15px]">
-                {c.sunat.codigo && <span className="monto mr-1 font-semibold">[{c.sunat.codigo}]</span>}
+                {c.sunat.codigo && (
+                  <span className="monto mr-1 font-semibold">
+                    [{c.sunat.codigo}]
+                  </span>
+                )}
                 {c.sunat.descripcion}
               </div>
             )}
@@ -177,39 +271,70 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
               </div>
             )}
             <dl className="space-y-1 text-sm text-texto-suave">
-              {!c.porResumen && <div>Intentos de envío: {c.sunat.intentos}</div>}
-              {c.sunat.fechaRespuesta && <div>Último intento: {formatoFechaHora(c.sunat.fechaRespuesta)}</div>}
-              {c.sunat.proximoIntento && <div>Próximo reintento: {formatoFechaHora(c.sunat.proximoIntento)}</div>}
+              {!c.porResumen && (
+                <div>Intentos de envío: {c.sunat.intentos}</div>
+              )}
+              {c.sunat.fechaRespuesta && (
+                <div>
+                  Último intento: {formatoFechaHora(c.sunat.fechaRespuesta)}
+                </div>
+              )}
+              {c.sunat.proximoIntento && (
+                <div>
+                  Próximo reintento: {formatoFechaHora(c.sunat.proximoIntento)}
+                </div>
+              )}
             </dl>
-            {c.estado === "Pendiente" && !c.porResumen && <BotonEnviar id={c.id} />}
-            {/* SUNAT responde la consulta para facturas y sus notas: las que van en serie F. */}
-            {c.numero.startsWith("F") && (c.estado === "Error" || (c.estado === "Pendiente" && c.sunat.intentos > 0)) && (
-              <BotonConsultar id={c.id} />
+            {c.estado === "Pendiente" && !c.porResumen && (
+              <BotonEnviar id={c.id} />
             )}
+            {/* SUNAT responde la consulta para facturas y sus notas: las que van en serie F. */}
+            {c.numero.startsWith("F") &&
+              (c.estado === "Error" ||
+                (c.estado === "Pendiente" && c.sunat.intentos > 0)) && (
+                <BotonConsultar id={c.id} />
+              )}
           </section>
 
-          {!esNota && (c.estado === "Aceptado" || c.notas.length > 0) && <Notas c={c} />}
+          {!esNota && (c.estado === "Aceptado" || c.notas.length > 0) && (
+            <Notas c={c} />
+          )}
 
           {(c.estado === "Aceptado" || c.bajas.length > 0) && <Baja c={c} />}
 
           <section className="tarjeta space-y-3 p-5">
             <h2 className="font-bold text-texto">Archivos</h2>
             <div className="flex flex-col gap-2">
-              <a className="boton-secundario justify-start" href={archivo("pdf")} target="_blank">
+              <a
+                className="boton-secundario justify-start"
+                href={archivo("pdf")}
+                target="_blank"
+              >
                 PDF (representación impresa)
               </a>
-              <a className="boton-secundario justify-start" href={archivo("xml")} download>
+              <a
+                className="boton-secundario justify-start"
+                href={archivo("xml")}
+                download
+              >
                 XML firmado
               </a>
               {c.sunat.tieneCdr && (
-                <a className="boton-secundario justify-start" href={archivo("cdr")} download>
+                <a
+                  className="boton-secundario justify-start"
+                  href={archivo("cdr")}
+                  download
+                >
                   CDR de SUNAT (ZIP)
                 </a>
               )}
             </div>
             {c.hashFirma && (
               <p className="text-[13px] break-all text-texto-suave">
-                <span className="font-semibold text-texto-suave">Valor resumen:</span> {c.hashFirma}
+                <span className="font-semibold text-texto-suave">
+                  Valor resumen:
+                </span>{" "}
+                {c.hashFirma}
               </p>
             )}
           </section>
@@ -223,14 +348,19 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
 function PorResumen({ c }: { c: ComprobanteDetalle }) {
   // Siete días calendario desde la emisión, igual que para darla de baja.
   const limite = c.fechaLimiteBaja;
-  const porInformar = !c.resumenEnCurso && (c.estado === "Pendiente" || c.estado === "Error");
+  const porInformar =
+    !c.resumenEnCurso && (c.estado === "Pendiente" || c.estado === "Error");
   return (
     <div className="space-y-3 text-sm">
       <p className="text-texto-suave">
         {porInformar ? (
           <>
-            Se informa a SUNAT en el resumen diario de las boletas del {formatoFecha(c.fechaEmision)}, no por su cuenta. Hay
-            plazo hasta el <span className="font-semibold text-texto">{formatoFecha(limite)}</span>.
+            Se informa a SUNAT en el resumen diario de las boletas del{" "}
+            {formatoFecha(c.fechaEmision)}, no por su cuenta. Hay plazo hasta el{" "}
+            <span className="font-semibold text-texto">
+              {formatoFecha(limite)}
+            </span>
+            .
           </>
         ) : c.resumenEnCurso ? (
           "Va en un resumen diario que SUNAT está procesando."
@@ -241,14 +371,19 @@ function PorResumen({ c }: { c: ComprobanteDetalle }) {
       {c.resumenes.length > 0 && (
         <ul className="space-y-1">
           {c.resumenes.map((r) => (
-            <li key={r.id} className="flex items-baseline justify-between gap-3">
+            <li
+              key={r.id}
+              className="flex items-baseline justify-between gap-3"
+            >
               <Link
                 href={`/resumenes/${r.id}`}
                 className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta"
               >
                 {r.identificador}
               </Link>
-              <span className={`font-bold ${ESTADOS_BAJA[r.estado].clase}`}>{ESTADOS_BAJA[r.estado].etiqueta}</span>
+              <span className={`font-bold ${ESTADOS_BAJA[r.estado].clase}`}>
+                {ESTADOS_BAJA[r.estado].etiqueta}
+              </span>
             </li>
           ))}
         </ul>
@@ -262,7 +397,44 @@ function PorResumen({ c }: { c: ComprobanteDetalle }) {
   );
 }
 
-function Dato({ etiqueta, valor, className = "" }: { etiqueta: string; valor: string; className?: string }) {
+/** Factura sujeta al SPOT: el cliente deposita el monto en la cuenta del Banco de la Nación y paga el resto. */
+function Detraccion({
+  d,
+}: {
+  d: NonNullable<ComprobanteDetalle["detraccion"]>;
+}) {
+  return (
+    <section className="tarjeta space-y-4 border-l-4 border-l-tinta p-5">
+      <div>
+        <h2 className="font-bold text-texto">Operación sujeta a detracción</h2>
+        <p className="text-sm text-texto-suave">
+          El cliente deposita la detracción en el Banco de la Nación y paga el
+          resto de la factura.
+        </p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_auto_auto_minmax(0,1.3fr)]">
+        <Dato etiqueta="Servicio" valor={`${d.codigo} ${d.descripcion}`} />
+        <Dato etiqueta="Porcentaje" valor={`${d.porcentaje} %`} />
+        <Dato
+          etiqueta="Monto"
+          valor={formatoMonto(d.monto)}
+          className="monto"
+        />
+        <Dato etiqueta="Cuenta" valor={d.cuenta} className="monto" />
+      </div>
+    </section>
+  );
+}
+
+function Dato({
+  etiqueta,
+  valor,
+  className = "",
+}: {
+  etiqueta: string;
+  valor: string;
+  className?: string;
+}) {
   return (
     <div className={className}>
       <p className="etiqueta">{etiqueta}</p>
@@ -285,9 +457,13 @@ function Total({
   credito?: boolean;
 }) {
   return (
-    <div className={`flex justify-between ${fuerte ? "pt-1.5 text-[17px] font-bold text-texto" : "text-texto-suave"}`}>
+    <div
+      className={`flex justify-between ${fuerte ? "pt-1.5 text-[17px] font-bold text-texto" : "text-texto-suave"}`}
+    >
       <dt>{etiqueta}</dt>
-      <dd className={`${fuerte ? "total-final" : ""} ${credito ? "text-numeradora" : ""}`}>
+      <dd
+        className={`${fuerte ? "total-final" : ""} ${credito ? "text-numeradora" : ""}`}
+      >
         {credito ? formatoCredito(valor, moneda) : formatoMonto(valor, moneda)}
       </dd>
     </div>
@@ -307,13 +483,16 @@ function Modifica({ nota }: { nota: NonNullable<ComprobanteDetalle["nota"]> }) {
           {nota.referenciaNumero}
         </Link>
         <p className="text-sm text-texto-suave">
-          {TIPOS_COMPROBANTE[nota.referenciaTipo].corto} del {formatoFecha(nota.referenciaFecha)}
+          {TIPOS_COMPROBANTE[nota.referenciaTipo].corto} del{" "}
+          {formatoFecha(nota.referenciaFecha)}
         </p>
       </div>
       <div className="sm:border-l sm:border-renglon-suave sm:pl-5">
         <p className="etiqueta">Motivo</p>
         <p className="font-semibold text-texto">
-          <span className="numero mr-2 rounded-[3px] border border-sello/40 px-1.5 py-0.5 text-sm text-sello">{nota.motivoCodigo}</span>
+          <span className="numero mr-2 rounded-[3px] border border-sello/40 px-1.5 py-0.5 text-sm text-sello">
+            {nota.motivoCodigo}
+          </span>
           {nota.motivoDescripcion}
         </p>
         <p className="mt-2 text-[15px] text-texto-suave">{nota.sustento}</p>
@@ -328,9 +507,13 @@ function Modifica({ nota }: { nota: NonNullable<ComprobanteDetalle["nota"]> }) {
  * Las rechazadas por SUNAT no cuentan.
  */
 function Notas({ c }: { c: ComprobanteDetalle }) {
-  const vigentes = c.notas.filter((n) => n.estado !== "Rechazado" && n.estado !== "Anulado");
+  const vigentes = c.notas.filter(
+    (n) => n.estado !== "Rechazado" && n.estado !== "Anulado",
+  );
   const signo = (tipo: string) => (tipo === "NotaCredito" ? -1 : 1);
-  const saldo = redondear(vigentes.reduce((s, n) => s + signo(n.tipo) * n.total, c.total));
+  const saldo = redondear(
+    vigentes.reduce((s, n) => s + signo(n.tipo) * n.total, c.total),
+  );
   const quedaPorDevolver = c.lineas.some((l) => l.cantidad > l.acreditado);
 
   return (
@@ -338,8 +521,9 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
       <h2 className="font-bold text-texto">Notas de crédito y débito</h2>
       {c.notas.length === 0 ? (
         <p className="text-sm text-texto-suave">
-          La factura o boleta no se edita. Si el cliente devuelve productos o la venta se anula, emite una nota de
-          crédito; si hay que cobrar algo más, como intereses por mora, una de débito.
+          La factura o boleta no se edita. Si el cliente devuelve productos o la
+          venta se anula, emite una nota de crédito; si hay que cobrar algo más,
+          como intereses por mora, una de débito.
         </p>
       ) : (
         <dl className="monto space-y-2 text-[15px]">
@@ -350,14 +534,21 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
           {c.notas.map((n) => {
             const credito = n.tipo === "NotaCredito";
             return (
-              <div key={n.id} className="flex items-start justify-between gap-3">
+              <div
+                key={n.id}
+                className="flex items-start justify-between gap-3"
+              >
                 <dt>
-                  <Link href={`/comprobantes/${n.id}`} className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta">
+                  <Link
+                    href={`/comprobantes/${n.id}`}
+                    className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta"
+                  >
                     {n.numero}
                   </Link>
                   <span className="block text-[13px] text-texto-suave">
                     {n.motivoDescripcion}
-                    {n.estado !== "Aceptado" && `, ${ESTADOS[n.estado].etiqueta.toLowerCase()}`}
+                    {n.estado !== "Aceptado" &&
+                      `, ${ESTADOS[n.estado].etiqueta.toLowerCase()}`}
                   </span>
                 </dt>
                 <dd
@@ -369,8 +560,12 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
                         : "text-texto"
                   }
                 >
-                  <span className="sr-only">{credito ? "Resta " : "Suma "}</span>
-                  {credito ? formatoCredito(n.total, c.moneda) : `+ ${formatoMonto(n.total, c.moneda)}`}
+                  <span className="sr-only">
+                    {credito ? "Resta " : "Suma "}
+                  </span>
+                  {credito
+                    ? formatoCredito(n.total, c.moneda)
+                    : `+ ${formatoMonto(n.total, c.moneda)}`}
                 </dd>
               </div>
             );
@@ -384,13 +579,21 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
       {c.estado === "Aceptado" && !c.bajaEnCurso && (
         <div className="space-y-2">
           {quedaPorDevolver ? (
-            <Link href={`/comprobantes/${c.id}/nota`} className="boton-secundario w-full">
+            <Link
+              href={`/comprobantes/${c.id}/nota`}
+              className="boton-secundario w-full"
+            >
               Emitir nota de crédito
             </Link>
           ) : (
-            <p className="text-sm text-texto-suave">Todo lo vendido ya fue acreditado.</p>
+            <p className="text-sm text-texto-suave">
+              Todo lo vendido ya fue acreditado.
+            </p>
           )}
-          <Link href={`/comprobantes/${c.id}/nota-debito`} className="boton-secundario w-full">
+          <Link
+            href={`/comprobantes/${c.id}/nota-debito`}
+            className="boton-secundario w-full"
+          >
             Emitir nota de débito
           </Link>
         </div>
@@ -407,7 +610,9 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
 function Baja({ c }: { c: ComprobanteDetalle }) {
   const limite = c.fechaLimiteBaja;
   const vencido = hoyEnLima() > limite;
-  const conNotas = c.notas.some((n) => n.estado !== "Rechazado" && n.estado !== "Anulado");
+  const conNotas = c.notas.some(
+    (n) => n.estado !== "Rechazado" && n.estado !== "Anulado",
+  );
   const nombre = TIPOS_COMPROBANTE[c.tipo].corto.toLowerCase();
 
   return (
@@ -417,22 +622,33 @@ function Baja({ c }: { c: ComprobanteDetalle }) {
         <RegistroBaja key={b.id} b={b} />
       ))}
       {c.estado === "Aceptado" && !c.bajaEnCurso && (
-        <div className={`space-y-3 ${c.bajas.length > 0 ? "border-t border-renglon-suave pt-4" : ""}`}>
+        <div
+          className={`space-y-3 ${c.bajas.length > 0 ? "border-t border-renglon-suave pt-4" : ""}`}
+        >
           {vencido ? (
             <p className="text-sm text-texto-suave">
-              El plazo para darla de baja venció el {formatoFecha(limite)}. Para anularla, emite una nota de crédito.
+              El plazo para darla de baja venció el {formatoFecha(limite)}. Para
+              anularla, emite una nota de crédito.
             </p>
           ) : conNotas ? (
             <p className="text-sm text-texto-suave">
-              Tiene notas vigentes. Para darla de baja, primero da de baja cada nota desde su propia página.
+              Tiene notas vigentes. Para darla de baja, primero da de baja cada
+              nota desde su propia página.
             </p>
           ) : (
             <>
               <p className="text-sm text-texto-suave">
-                Si esta {nombre} no debió emitirse, puedes darla de baja ante SUNAT hasta el{" "}
-                <span className="font-semibold text-texto">{formatoFecha(limite)}</span>.
+                Si esta {nombre} no debió emitirse, puedes darla de baja ante
+                SUNAT hasta el{" "}
+                <span className="font-semibold text-texto">
+                  {formatoFecha(limite)}
+                </span>
+                .
               </p>
-              <Link href={`/comprobantes/${c.id}/baja`} className="boton-secundario w-full border-numeradora/40 text-numeradora hover:border-numeradora">
+              <Link
+                href={`/comprobantes/${c.id}/baja`}
+                className="boton-secundario w-full border-numeradora/40 text-numeradora hover:border-numeradora"
+              >
                 Dar de baja
               </Link>
             </>
@@ -449,32 +665,50 @@ function RegistroBaja({ b }: { b: BajaDetalle }) {
   return (
     <div className="space-y-2 text-[15px]">
       <div className="flex items-baseline justify-between gap-3">
-        <a href={`/bajas/${b.id}/xml`} download className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta">
+        <a
+          href={`/bajas/${b.id}/xml`}
+          download
+          className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta"
+        >
           {b.identificador}
         </a>
-        <span className={`text-sm font-bold ${estado.clase}`}>{estado.etiqueta}</span>
+        <span className={`text-sm font-bold ${estado.clase}`}>
+          {estado.etiqueta}
+        </span>
       </div>
       <p className="text-[13px] text-texto-suave">
-        {b.medio === "ResumenDiario" ? "Resumen diario, con el comprobante anulado" : "Comunicación de baja"}
+        {b.medio === "ResumenDiario"
+          ? "Resumen diario, con el comprobante anulado"
+          : "Comunicación de baja"}
       </p>
       <p className="text-texto">{b.motivo}</p>
       {b.descripcion && (
         <p className="rounded-[3px] border border-renglon-suave bg-papel/60 p-2.5 text-sm">
-          {b.codigo && <span className="monto mr-1 font-semibold">[{b.codigo}]</span>}
+          {b.codigo && (
+            <span className="monto mr-1 font-semibold">[{b.codigo}]</span>
+          )}
           {b.descripcion}
         </p>
       )}
       <dl className="space-y-0.5 text-[13px] text-texto-suave">
         {b.ticket && <div>Ticket {b.ticket}</div>}
-        {b.fechaRespuesta && <div>Última respuesta: {formatoFechaHora(b.fechaRespuesta)}</div>}
-        {b.proximoIntento && enCurso && <div>Próxima consulta automática: {formatoFechaHora(b.proximoIntento)}</div>}
+        {b.fechaRespuesta && (
+          <div>Última respuesta: {formatoFechaHora(b.fechaRespuesta)}</div>
+        )}
+        {b.proximoIntento && enCurso && (
+          <div>
+            Próxima consulta automática: {formatoFechaHora(b.proximoIntento)}
+          </div>
+        )}
       </dl>
       {b.tieneCdr && (
         <a href={`/bajas/${b.id}/cdr`} download className="enlace text-sm">
           Constancia de SUNAT (ZIP)
         </a>
       )}
-      {enCurso && <BotonProcesarBaja id={b.id} pendiente={b.estado === "Pendiente"} />}
+      {enCurso && (
+        <BotonProcesarBaja id={b.id} pendiente={b.estado === "Pendiente"} />
+      )}
     </div>
   );
 }

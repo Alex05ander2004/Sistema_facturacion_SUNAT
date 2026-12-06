@@ -98,6 +98,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.ToTable("emisores");
             e.Property(x => x.Ruc).HasMaxLength(11).IsFixedLength();
             e.Property(x => x.Ubigeo).HasMaxLength(6).IsFixedLength();
+            e.Property(x => x.CuentaDetracciones).HasMaxLength(25);
             e.Property(x => x.EnvioBoletas).HasConversion<string>().HasMaxLength(20)
                 .HasDefaultValue(ModoEnvioBoletas.Individual).HasSentinel(ModoEnvioBoletas.Individual);
         });
@@ -160,6 +161,10 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Property(x => x.MotivoDebito).HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.TotalExonerado).HasPrecision(12, 2);
             e.Property(x => x.TotalInafecto).HasPrecision(12, 2);
+            e.Property(x => x.DetraccionCodigo).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.DetraccionPorcentaje).HasPrecision(5, 2);
+            e.Property(x => x.DetraccionMonto).HasPrecision(12, 2);
+            e.Property(x => x.DetraccionCuenta).HasMaxLength(25);
             e.Property(x => x.SustentoNota).HasMaxLength(Comprobante.LargoMaximoSustento);
             e.Ignore(x => x.PorInformarEnResumen);
             // Para que el envío automático encuentre las boletas por informar en el resumen diario.

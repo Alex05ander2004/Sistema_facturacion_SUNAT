@@ -50,6 +50,8 @@ public sealed class GeneradorPdf : IGeneradorPdf
                     col.Item().Element(x => DocumentoModificado(x, c));
                 col.Item().Element(x => Detalle(x, c));
                 col.Item().Element(x => Totales(x, c));
+                if (c.SujetoADetraccion)
+                    col.Item().Element(x => Detraccion(x, c));
                 col.Item().Element(x => PieConQr(x, c, emisor));
             });
             page.Footer().AlignCenter().Text(t =>
@@ -118,6 +120,19 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 Campo(col, "Motivo", $"{debito.Codigo()} - {debito.Descripcion()}");
             if (!string.IsNullOrWhiteSpace(c.SustentoNota))
                 Campo(col, "Sustento", c.SustentoNota);
+        });
+
+    /// <summary>Leyenda del SPOT y los datos del depósito que hace el cliente en el Banco de la Nación.</summary>
+    private static void Detraccion(IContainer x, Comprobante c) =>
+        x.Border(1).BorderColor(ColorBorde).Background(ColorFondo).Padding(8).Column(col =>
+        {
+            col.Spacing(2);
+            col.Item().Text("Operación sujeta al Sistema de Pago de Obligaciones Tributarias con el Gobierno Central (detracción)").SemiBold();
+            var servicio = Detracciones.Buscar(c.DetraccionCodigo);
+            Campo(col, "Bien o servicio", $"{c.DetraccionCodigo} - {servicio?.Descripcion ?? "Servicio sujeto a detracción"}");
+            Campo(col, "Porcentaje", $"{c.DetraccionPorcentaje!.Value.ToString("0.##", Inv)} %");
+            Campo(col, "Monto de la detracción", $"S/ {Monto(c.DetraccionMonto!.Value)}");
+            Campo(col, "Cuenta de detracciones en el Banco de la Nación", c.DetraccionCuenta!);
         });
 
     private static void Campo(ColumnDescriptor col, string etiqueta, string valor) =>
