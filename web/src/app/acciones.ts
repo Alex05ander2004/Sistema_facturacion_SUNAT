@@ -131,6 +131,8 @@ export interface SolicitudNota {
   motivo: MotivoNota;
   sustento: string;
   items: { orden: number; cantidad: number }[];
+  importe?: number;
+  descuentos?: { orden: number; importe: number }[];
   enviarAhora: boolean;
 }
 
@@ -141,6 +143,8 @@ export async function emitirNotaCredito(solicitud: SolicitudNota): Promise<Resul
       motivo: solicitud.motivo,
       sustento: solicitud.sustento,
       items: solicitud.motivo === "DevolucionPorItem" ? solicitud.items : undefined,
+      importe: solicitud.motivo === "DescuentoGlobal" ? solicitud.importe : undefined,
+      descuentos: solicitud.motivo === "DescuentoPorItem" ? solicitud.descuentos : undefined,
     });
     id = n.id;
   } catch (e) {

@@ -94,6 +94,28 @@ Authorization: Bearer {{token}}
   "items": [{ "orden": 1, "cantidad": 1 }]
 }
 
+### Nota de crédito: descuento global de S/ 10 (con IGV) sobre la factura 2
+POST {{api}}/api/comprobantes/2/notas-credito
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "motivo": "DescuentoGlobal",
+  "sustento": "Descuento por pronto pago",
+  "importe": 10.00
+}
+
+### Nota de crédito: descuento de S/ 3.50 (con IGV) en la línea 1 de la factura 2
+POST {{api}}/api/comprobantes/2/notas-credito
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "motivo": "DescuentoPorItem",
+  "sustento": "Producto con un detalle en el empaque",
+  "descuentos": [{ "orden": 1, "importe": 3.50 }]
+}
+
 ### Nota de débito: intereses (inafectos) y gastos de cobranza (gravados) sobre el comprobante 2
 POST {{api}}/api/comprobantes/2/notas-debito
 Content-Type: application/json

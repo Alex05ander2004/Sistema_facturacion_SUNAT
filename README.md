@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 11 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito y de débito, comunicación de baja y resumen diario para anular boletas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 12 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja y resumen diario para anular boletas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -14,7 +14,7 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 - **Documento firmado.** El XML se firma con XMLDSig dentro de `ext:ExtensionContent`; si alguien cambia un monto después, la firma deja de ser válida.
 - **Envío confiable a SUNAT.** El XML se comprime en ZIP y se envía por `sendBill`. Si SUNAT no responde, el comprobante queda pendiente y se reintenta solo, con esperas crecientes; nunca se envía dos veces a la vez.
 - **Representación impresa.** PDF A4 con los datos del emisor y del cliente, el detalle, los totales, el importe en letras, el código QR con los campos que pide SUNAT y el valor resumen (hash de la firma). Indica si SUNAT ya lo aceptó.
-- **Notas de crédito.** Una venta aceptada no se edita: se corrige con una nota de crédito que la anula o devuelve parte de ella, sin acreditar nunca más de lo vendido (ver abajo).
+- **Notas de crédito.** Una venta aceptada no se edita: se corrige con una nota de crédito que la anula, devuelve parte de ella o le hace un descuento, sin acreditar nunca más de lo vendido (ver abajo).
 - **Notas de débito.** Los intereses por mora, un aumento de precio o una penalidad se cobran con una nota de débito sobre el comprobante, sin tocarlo.
 - **Bajas.** Un comprobante que no debió emitirse se da de baja ante SUNAT dentro de los 7 días siguientes, sin emitir una nota de crédito: las facturas con una comunicación de baja y las boletas con el resumen diario.
 - **Comprobante inmutable.** Se guarda una copia de los datos del cliente y del producto al momento de emitir: editar un precio después no cambia comprobantes pasados.
@@ -153,14 +153,19 @@ Se emiten desde el detalle de una factura o boleta **aceptada** por SUNAT. La no
 |---|---|---|
 | 01 | Anulación de la operación | Todo el comprobante |
 | 02 | Anulación por error en el RUC | Todo el comprobante (solo facturas) |
+| 04 | Descuento global | Un importe con IGV de todo el comprobante (solo facturas) |
+| 05 | Descuento por ítem | Un importe con IGV de cada línea indicada (solo facturas) |
 | 06 | Devolución total | Todo el comprobante |
 | 07 | Devolución por ítem | Las cantidades que se indiquen de cada línea |
 
 - **Serie.** La nota lleva la letra del comprobante que modifica: FC01 para facturas y BC01 para boletas. La migración crea ambas series.
 - **Saldo por línea.** Nunca se devuelve más de lo vendido. Las notas rechazadas por SUNAT no cuentan. Un motivo total solo cabe si el comprobante aún no tiene notas.
+- **Descuentos.** Rebajan un importe sin devolver unidades. El importe se escribe con IGV, lo que el cliente deja de pagar: el valor sin IGV se redondea y el IGV es la diferencia, así la nota acredita exactamente lo escrito (el IGV puede diferir en un céntimo del 18 % exacto, dentro de la tolerancia de SUNAT). El descuento global va en una línea «Descuento global sobre F001-n»; el por ítem, en una línea «Descuento: …» por cada ítem rebajado, como una unidad de servicio (ZZ).
+- **Saldo del comprobante.** Ninguna nota acredita más de lo que queda del original tras las anteriores, sea devolución o descuento. Un descuento debe ser menor que lo que queda (para acreditarlo todo está la anulación). Si una línea tuvo descuento, devolver todo lo que falta de ella acredita solo su saldo; devolver parte a precio completo, si supera ese saldo, no se permite. Un descuento global no es de ninguna línea: después, devolver todo lo vendido pasaría del saldo y el sistema lo rechaza.
+- **Solo facturas.** El servicio beta acepta descuentos sobre boletas, pero con la observación 4367 («El tipo de nota de crédito 04, 05 y 08 no debería estar vinculado a una boleta»). Por eso el sistema los limita a facturas: en una boleta se devuelve o se anula.
 - **Al céntimo.** La nota que devuelve lo último que queda de una línea se lleva exactamente el resto del valor y del IGV. Si cada nota se redondeara por separado, devolver 0.5 y luego 1 de una línea de 1.5 acreditaría un céntimo más de lo facturado.
 - **Concurrencia.** Al emitir se bloquea el comprobante original. Dos notas simultáneas, aunque vayan en series distintas, no pueden devolver dos veces lo mismo; hay una prueba de integración que falla si se quita el bloqueo.
-- El XML es un `CreditNote` UBL 2.1 con `DiscrepancyResponse` (motivo y sustento) y `BillingReference` (comprobante modificado). El servicio beta de SUNAT aceptó notas sobre factura y sobre boleta, totales y parciales, con código 0.
+- El XML es un `CreditNote` UBL 2.1 con `DiscrepancyResponse` (motivo y sustento) y `BillingReference` (comprobante modificado). El servicio beta de SUNAT aceptó notas sobre factura y sobre boleta, totales y parciales, y descuentos globales y por ítem sobre facturas, con código 0.
 
 ### Notas de débito
 
@@ -258,9 +263,10 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 9: notas de débito.** Intereses por mora, aumento en el valor y penalidades, con conceptos gravados o inafectos, series FD01 y BD01, XML `DebitNote`, PDF y pantalla para emitirlas. Probado contra el servicio beta.
 - [x] **Etapa 10: comunicación de baja.** Baja de facturas y sus notas con `sendSummary` y `getStatus`, correlativo diario, consulta del ticket en segundo plano, sello de baja en la web y en el PDF. Probado contra el servicio beta.
 - [x] **Etapa 11: resumen diario para anular boletas.** Boletas y sus notas se dan de baja con un resumen diario en estado 3, con su propio correlativo diario RC. Probado contra el servicio beta.
-- [ ] **Ideas para seguir:** informar boletas por resumen diario en lugar de una por una, descuentos por nota de crédito, otras monedas y operaciones exoneradas o inafectas.
+- [x] **Etapa 12: descuentos por nota de crédito.** Motivos 04 (descuento global) y 05 (descuento por ítem) sobre facturas, con tope en el saldo del comprobante y de cada línea. Probado contra el servicio beta.
+- [ ] **Ideas para seguir:** informar boletas por resumen diario en lugar de una por una, otras monedas y operaciones exoneradas o inafectas.
 
-Alcance actual: ventas internas gravadas con IGV en soles; en notas de débito, conceptos gravados o inafectos. Quedan fuera, por ahora, las ventas exoneradas o inafectas, las exportaciones, el IVAP, los descuentos, las notas de crédito por descuento o ajuste (motivos 03, 04, 05, 08, 09, 10 y 13), el envío de boletas por resumen diario (estados 1 y 2) y otras monedas.
+Alcance actual: ventas internas gravadas con IGV en soles; en notas de débito, conceptos gravados o inafectos. Quedan fuera, por ahora, las ventas exoneradas o inafectas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, el envío de boletas por resumen diario (estados 1 y 2) y otras monedas.
 
 ## Notas sobre SUNAT
 

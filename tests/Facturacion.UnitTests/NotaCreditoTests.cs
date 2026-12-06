@@ -251,4 +251,132 @@ public class NotaCreditoTests
         Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf, 0, 4));
         Assert.StartsWith("20000000001|07|FC01|1|", ContenidoQr.Generar(n, Emisor.Ruc));
     }
+    private static Comprobante Descuento(
+        Comprobante original, decimal? global = null, IReadOnlyCollection<(int, decimal)>? porItem = null,
+        IReadOnlyCollection<Comprobante>? previas = null, int correlativo = 0)
+    {
+        var serie = Serie.Crear(TipoComprobante.NotaCredito, "FC01");
+        for (var i = 0; i < correlativo; i++) serie.SiguienteCorrelativo();
+        return Comprobante.EmitirNotaCredito(
+            serie, original, previas ?? [],
+            global is null ? MotivoNotaCredito.DescuentoPorItem : MotivoNotaCredito.DescuentoGlobal,
+            "Descuento por pronto pago", Hoy, [], global, porItem);
+    }
+
+    private static Comprobante Aceptar(Comprobante nota)
+    {
+        nota.RegistrarEnvio(ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1]), Ahora);
+        return nota;
+    }
+
+    [Fact]
+    public void El_descuento_global_rebaja_el_importe_indicado_sin_devolver_unidades()
+    {
+        var f = FacturaAceptada(); // S/ 165.20
+
+        var n = Descuento(f, global: 20m);
+
+        var linea = Assert.Single(n.Lineas);
+        Assert.Null(linea.OrdenOriginal);
+        Assert.Equal("Descuento global sobre F001-1", linea.Descripcion);
+        Assert.Equal(Catalogos.UnidadServicios, linea.UnidadMedida);
+        Assert.Equal(16.95m, n.TotalGravado);
+        Assert.Equal(3.05m, n.TotalIgv);
+        Assert.Equal(20m, n.Total);
+        Assert.Empty(Acreditado.PorLinea([Aceptar(n)]));
+
+        var raiz = XDocument.Parse(new GeneradorXmlUbl().Generar(n, Emisor)).Root!;
+        Assert.Equal("04", raiz.Element(Cac + "DiscrepancyResponse")!.Element(Cbc + "ResponseCode")!.Value);
+        Assert.Equal("20.00", raiz.Element(Cac + "LegalMonetaryTotal")!.Element(Cbc + "PayableAmount")!.Value);
+        var cantidad = raiz.Element(Cac + "CreditNoteLine")!.Element(Cbc + "CreditedQuantity")!;
+        Assert.Equal("ZZ", cantidad.Attribute("unitCode")!.Value);
+    }
+
+    [Fact]
+    public void El_descuento_global_no_llega_a_lo_que_queda_del_comprobante()
+    {
+        var f = FacturaAceptada();
+        var devolucion = Aceptar(Nota(f, MotivoNotaCredito.DevolucionPorItem, [(1, 2m)])); // S/ 118, quedan 47.20
+
+        var ex = Assert.Throws<DomainException>(() => Descuento(f, global: 47.20m, previas: [devolucion], correlativo: 1));
+        Assert.Contains("S/ 47.20", ex.Message);
+        Assert.Equal(47.19m, Descuento(f, global: 47.19m, previas: [devolucion], correlativo: 1).Total);
+    }
+
+    [Fact]
+    public void El_descuento_por_item_rebaja_la_linea_y_la_devolucion_posterior_acredita_solo_el_saldo()
+    {
+        var f = FacturaAceptada(); // tijeras: 2 × 59 = S/ 118
+        var descuento = Aceptar(Descuento(f, porItem: [(1, 10m)]));
+
+        var linea = Assert.Single(descuento.Lineas);
+        Assert.Equal(1, linea.OrdenOriginal);
+        Assert.Equal("Descuento: Tijeras", linea.Descripcion);
+        Assert.Equal(10m, descuento.Total);
+        var acreditado = Acreditado.PorLinea([descuento])[1];
+        Assert.Equal(0m, acreditado.Cantidad); // un descuento no devuelve unidades
+        Assert.Equal(10m, acreditado.Importe);
+
+        // Devolver todas las tijeras acredita lo que queda de la línea, no el precio completo.
+        var devolucion = Nota(f, MotivoNotaCredito.DevolucionPorItem, [(1, 2m)], [descuento], serieNota: SerieEn(1));
+        Assert.Equal(108m, devolucion.Total);
+    }
+
+    [Fact]
+    public void Tras_un_descuento_grande_no_se_devuelve_parte_a_precio_completo()
+    {
+        var f = FacturaAceptada();
+        var descuento = Aceptar(Descuento(f, porItem: [(1, 100m)])); // a las tijeras les quedan S/ 18
+
+        var ex = Assert.Throws<DomainException>(() =>
+            Nota(f, MotivoNotaCredito.DevolucionPorItem, [(1, 1m)], [descuento], serieNota: SerieEn(1)));
+        Assert.Contains("tuvo un descuento", ex.Message);
+        Assert.Contains("S/ 18.00", ex.Message);
+    }
+
+    [Fact]
+    public void Los_descuentos_validan_importes_y_datos_del_motivo()
+    {
+        var f = FacturaAceptada();
+
+        Assert.Contains("mayor que cero", Assert.Throws<DomainException>(() => Descuento(f, global: 0m)).Message);
+        Assert.Contains("2 decimales", Assert.Throws<DomainException>(() => Descuento(f, global: 1.005m)).Message);
+        Assert.Contains("Indica a qué ítems", Assert.Throws<DomainException>(() => Descuento(f, porItem: [])).Message);
+        Assert.Contains("no tiene ítem 9", Assert.Throws<DomainException>(() => Descuento(f, porItem: [(9, 1m)])).Message);
+        Assert.Contains("menor que lo que queda de la línea",
+            Assert.Throws<DomainException>(() => Descuento(f, porItem: [(2, 47.20m)])).Message);
+        Assert.Throws<DomainException>(() => Comprobante.EmitirNotaCredito(
+            SerieEn(0), f, [], MotivoNotaCredito.DescuentoGlobal, "x", Hoy, [(1, 1m)], 5m));
+        Assert.Throws<DomainException>(() => Comprobante.EmitirNotaCredito(
+            SerieEn(0), f, [], MotivoNotaCredito.AnulacionOperacion, "x", Hoy, [], 5m));
+    }
+
+    [Fact]
+    public void Los_descuentos_no_aplican_a_boletas()
+    {
+        var boleta = Comprobante.Emitir(
+            Serie.Crear(TipoComprobante.Boleta, "B001"),
+            Cliente.Crear(TipoDocumentoIdentidad.SinDocumento, "-", "CLIENTES VARIOS", null), Hoy, [(Tijeras, 1m)]);
+        boleta.RegistrarEnvio(ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1]), Ahora);
+
+        var ex = Assert.Throws<DomainException>(() => Comprobante.EmitirNotaCredito(
+            Serie.Crear(TipoComprobante.NotaCredito, "BC01"), boleta, [], MotivoNotaCredito.DescuentoGlobal, "x", Hoy, [], 5m));
+        Assert.Contains("solo aplican a facturas", ex.Message);
+    }
+
+    [Fact]
+    public void Con_un_descuento_vigente_ya_no_cabe_anular_todo()
+    {
+        var f = FacturaAceptada();
+        var descuento = Aceptar(Descuento(f, global: 5m));
+
+        Assert.Throws<DomainException>(() => Nota(f, MotivoNotaCredito.AnulacionOperacion, previas: [descuento], serieNota: SerieEn(1)));
+    }
+
+    private static Serie SerieEn(int ultimo)
+    {
+        var serie = Serie.Crear(TipoComprobante.NotaCredito, "FC01");
+        for (var i = 0; i < ultimo; i++) serie.SiguienteCorrelativo();
+        return serie;
+    }
 }

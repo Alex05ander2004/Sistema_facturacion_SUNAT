@@ -87,6 +87,32 @@ public sealed class ComprobanteLinea
         };
     }
 
+    /// <summary>
+    /// Línea de descuento de una nota de crédito: rebaja un importe (con IGV, lo que paga el cliente)
+    /// sin devolver unidades. Va como una unidad de servicio (ZZ) cuyo valor es el descuento sin IGV.
+    /// El IGV es la diferencia, así el importe de la línea es exactamente el que se indicó.
+    /// </summary>
+    /// <param name="original">En un descuento por ítem, la línea que se rebaja; en uno global, nula.</param>
+    internal static ComprobanteLinea Descuento(int orden, string descripcion, decimal importe, Afectacion afectacion, ComprobanteLinea? original)
+    {
+        var gravado = afectacion == Afectacion.Gravado;
+        var valorVenta = gravado ? Montos.Redondear(importe / (1 + Montos.TasaIgv)) : importe;
+        return new ComprobanteLinea
+        {
+            Orden = orden,
+            OrdenOriginal = original?.Orden,
+            CodigoProducto = original?.CodigoProducto ?? "",
+            Descripcion = descripcion.Length > LargoMaximoDescripcion ? descripcion[..LargoMaximoDescripcion] : descripcion,
+            UnidadMedida = Catalogos.UnidadServicios,
+            Cantidad = 1,
+            ValorUnitario = valorVenta,
+            PrecioUnitario = importe,
+            ValorVenta = valorVenta,
+            Igv = importe - valorVenta,
+            Afectacion = afectacion,
+        };
+    }
+
     public const int LargoMaximoDescripcion = 250;
 
     internal static ComprobanteLinea Crear(int orden, Producto producto, decimal cantidad)
@@ -110,14 +136,27 @@ public sealed class ComprobanteLinea
     }
 }
 
-/// <summary>Lo ya acreditado de una línea con notas de crédito anteriores.</summary>
+/// <summary>
+/// Lo ya acreditado de una línea con notas de crédito anteriores: unidades devueltas e importes
+/// (devoluciones y descuentos). Un descuento rebaja el importe pero no devuelve unidades.
+/// </summary>
 public readonly record struct Acreditado(decimal Cantidad, decimal ValorVenta, decimal Igv)
 {
-    public static Acreditado Sumar(IEnumerable<ComprobanteLinea> lineas)
-    {
-        var lista = lineas.ToList();
-        return new(lista.Sum(l => l.Cantidad), lista.Sum(l => l.ValorVenta), lista.Sum(l => l.Igv));
-    }
+    /// <summary>
+    /// Lo acreditado por línea del original, según sus notas de crédito vigentes. La clave es el número de
+    /// línea del original; los descuentos globales, que no son de ninguna línea, quedan fuera.
+    /// </summary>
+    public static Dictionary<int, Acreditado> PorLinea(IEnumerable<Comprobante> notas) =>
+        notas.Where(n => n.Tipo == TipoComprobante.NotaCredito && n.EstaVigente)
+            .SelectMany(n => n.Lineas.Select(l => (Descuento: n.MotivoNota?.EsDescuento() == true, Linea: l)))
+            .Where(x => x.Linea.OrdenOriginal is not null)
+            .GroupBy(x => x.Linea.OrdenOriginal!.Value)
+            .ToDictionary(g => g.Key, g => new Acreditado(
+                g.Where(x => !x.Descuento).Sum(x => x.Linea.Cantidad),
+                g.Sum(x => x.Linea.ValorVenta),
+                g.Sum(x => x.Linea.Igv)));
+
+    public decimal Importe => ValorVenta + Igv;
 }
 
 /// <summary>
@@ -241,9 +280,13 @@ public sealed class Comprobante
     /// Emite una nota de crédito sobre un comprobante aceptado por SUNAT.
     /// Los motivos de anulación o devolución total acreditan todo el comprobante y solo caben si no hubo
     /// notas antes; la devolución por ítem acredita cantidades hasta lo que falta devolver de cada línea.
+    /// Los descuentos rebajan un importe: uno global, del comprobante entero; uno por ítem, de cada línea
+    /// indicada. Ninguna nota acredita más de lo que queda del original (ni de la línea) tras las anteriores.
     /// </summary>
     /// <param name="notasPrevias">Notas de crédito ya emitidas sobre el original (las rechazadas no cuentan).</param>
     /// <param name="items">Solo para devolución por ítem: número de línea del original y cantidad a devolver.</param>
+    /// <param name="descuentoGlobal">Solo para descuento global: importe con IGV que se rebaja.</param>
+    /// <param name="descuentos">Solo para descuento por ítem: número de línea del original e importe con IGV.</param>
     public static Comprobante EmitirNotaCredito(
         Serie serie,
         Comprobante original,
@@ -251,22 +294,27 @@ public sealed class Comprobante
         MotivoNotaCredito motivo,
         string sustento,
         DateOnly fechaEmision,
-        IReadOnlyCollection<(int Orden, decimal Cantidad)> items)
+        IReadOnlyCollection<(int Orden, decimal Cantidad)> items,
+        decimal? descuentoGlobal = null,
+        IReadOnlyCollection<(int Orden, decimal Importe)>? descuentos = null)
     {
         ValidarNota(serie, original, TipoComprobante.NotaCredito, fechaEmision);
         if (!Enum.IsDefined(motivo))
             throw new DomainException("El motivo de la nota de crédito no es válido.");
         if (motivo == MotivoNotaCredito.AnulacionErrorRuc && original.Tipo != TipoComprobante.Factura)
             throw new DomainException("La anulación por error en el RUC solo aplica a facturas.");
+        // SUNAT los acepta sobre boletas, pero con la observación 4367: los tipos 04, 05 y 08 no deberían vincularse a una boleta.
+        if (motivo.EsDescuento() && original.Tipo != TipoComprobante.Factura)
+            throw new DomainException(
+                "Los descuentos por nota de crédito solo aplican a facturas. En una boleta, devuelve los ítems o anula la operación.");
         sustento = ValidarSustento(sustento, "nota de crédito");
 
         // Solo restan las notas de crédito: una nota de débito agrega conceptos, no cambia lo vendido.
         var vigentes = notasPrevias
             .Where(n => n.Tipo == TipoComprobante.NotaCredito && n.EstaVigente && n.ReferenciaId == original.Id)
             .ToList();
-        var acreditado = vigentes.SelectMany(n => n.Lineas)
-            .GroupBy(l => l.OrdenOriginal ?? 0)
-            .ToDictionary(g => g.Key, g => Acreditado.Sumar(g));
+        var acreditado = Acreditado.PorLinea(vigentes);
+        var saldo = original.Total - vigentes.Sum(n => n.Total);
 
         var nota = new Comprobante
         {
@@ -286,7 +334,50 @@ public sealed class Comprobante
             SustentoNota = sustento,
         };
 
-        if (motivo.EsTotal())
+        if (motivo != MotivoNotaCredito.DevolucionPorItem && items.Count > 0)
+            throw new DomainException("Solo la devolución por ítem lleva cantidades a devolver.");
+        if (motivo != MotivoNotaCredito.DescuentoGlobal && descuentoGlobal is not null)
+            throw new DomainException("Solo el descuento global lleva un importe para todo el comprobante.");
+        if (motivo != MotivoNotaCredito.DescuentoPorItem && descuentos is { Count: > 0 })
+            throw new DomainException("Solo el descuento por ítem lleva importes por línea.");
+
+        if (motivo == MotivoNotaCredito.DescuentoGlobal)
+        {
+            var importe = ValidarImporte(descuentoGlobal, "del descuento");
+            var afectaciones = original.Lineas.Select(l => l.Afectacion).Distinct().ToList();
+            if (afectaciones.Count != 1)
+                throw new DomainException(
+                    $"{original.Numero} mezcla líneas gravadas e inafectas: descuenta cada línea con un descuento por ítem.");
+            if (importe >= saldo)
+                throw new DomainException(saldo <= 0
+                    ? $"{original.Numero} ya fue acreditado por completo."
+                    : $"El descuento debe ser menor que lo que queda de {original.Numero} ({Montos.Soles(saldo)}). "
+                      + "Para acreditarlo todo, anula la operación o devuelve lo que falta.");
+            nota._lineas.Add(ComprobanteLinea.Descuento(1, $"Descuento global sobre {original.Numero}", importe, afectaciones[0], null));
+        }
+        else if (motivo == MotivoNotaCredito.DescuentoPorItem)
+        {
+            if (descuentos is not { Count: > 0 })
+                throw new DomainException("Indica a qué ítems se aplica el descuento y por cuánto.");
+            if (descuentos.Select(d => d.Orden).Distinct().Count() != descuentos.Count)
+                throw new DomainException("Cada ítem del comprobante puede aparecer una sola vez en la nota.");
+
+            var orden = 1;
+            foreach (var (ordenOriginal, importeLinea) in descuentos.OrderBy(d => d.Orden))
+            {
+                var linea = original.Lineas.SingleOrDefault(l => l.Orden == ordenOriginal)
+                    ?? throw new DomainException($"{original.Numero} no tiene ítem {ordenOriginal}.");
+                var importe = ValidarImporte(importeLinea, $"del descuento de {linea.CodigoProducto}");
+                var queda = linea.ValorVenta + linea.Igv - acreditado.GetValueOrDefault(linea.Orden).Importe;
+                if (importe >= queda)
+                    throw new DomainException(queda <= 0
+                        ? $"{linea.CodigoProducto} ya fue acreditado por completo."
+                        : $"El descuento de {linea.CodigoProducto} debe ser menor que lo que queda de la línea ({Montos.Soles(queda)}). "
+                          + "Para acreditarla entera, devuélvela.");
+                nota._lineas.Add(ComprobanteLinea.Descuento(orden++, $"Descuento: {linea.Descripcion}", importe, linea.Afectacion, linea));
+            }
+        }
+        else if (motivo.EsTotal())
         {
             if (vigentes.Count > 0)
                 throw new DomainException(
@@ -315,11 +406,22 @@ public sealed class Comprobante
                     throw new DomainException(disponible == 0
                         ? $"{linea.CodigoProducto} ya fue devuelto por completo."
                         : $"De {linea.CodigoProducto} solo quedan {disponible:0.####} por devolver.");
-                nota._lineas.Add(ComprobanteLinea.Acreditar(orden++, linea, cantidad, previo));
+                var acreditada = ComprobanteLinea.Acreditar(orden++, linea, cantidad, previo);
+                // Con descuentos previos en la línea, devolver unidades a precio completo podría pasarse de lo cobrado.
+                if (acreditada.ValorVenta + acreditada.Igv > linea.ValorVenta + linea.Igv - previo.Importe)
+                    throw new DomainException(
+                        $"{linea.CodigoProducto} tuvo un descuento: devolver {cantidad:0.####} a precio completo supera lo que queda de la línea "
+                        + $"({Montos.Soles(linea.ValorVenta + linea.Igv - previo.Importe)}). Devuelve todo lo que falta, que acredita solo ese saldo.");
+                if (acreditada.ValorVenta + acreditada.Igv <= 0)
+                    throw new DomainException($"De {linea.CodigoProducto} ya no queda importe por acreditar.");
+                nota._lineas.Add(acreditada);
             }
         }
 
         nota.SumarTotales();
+        if (nota.Total > saldo)
+            throw new DomainException(
+                $"La nota acredita {Montos.Soles(nota.Total)} y de {original.Numero} solo quedan {Montos.Soles(saldo)} por acreditar.");
         nota.Correlativo = serie.SiguienteCorrelativo();
         return nota;
     }
@@ -405,6 +507,15 @@ public sealed class Comprobante
     }
 
     internal void RevertirBaja() => BajaEnCurso = false;
+
+    private static decimal ValidarImporte(decimal? importe, string de)
+    {
+        if (importe is not { } valor || valor <= 0)
+            throw new DomainException($"El importe {de} debe ser mayor que cero.");
+        if (decimal.Round(valor, 2) != valor)
+            throw new DomainException($"El importe {de} admite hasta 2 decimales.");
+        return valor;
+    }
 
     private static string ValidarSustento(string? sustento, string nombre)
     {

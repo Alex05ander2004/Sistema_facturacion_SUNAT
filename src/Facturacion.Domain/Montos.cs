@@ -11,4 +11,8 @@ public static class Montos
     /// </summary>
     public static decimal Redondear(decimal valor) =>
         Math.Round(valor, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>Importe en soles para los mensajes: S/ 1,234.50.</summary>
+    public static string Soles(decimal valor) =>
+        "S/ " + valor.ToString("#,##0.00", System.Globalization.CultureInfo.InvariantCulture);
 }

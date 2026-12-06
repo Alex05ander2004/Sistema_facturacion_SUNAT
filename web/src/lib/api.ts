@@ -15,7 +15,13 @@ export type MotivoDebito = "InteresesMora" | "AumentoValor" | "OtrosConceptos";
 /** Catálogo 07: si la línea lleva IGV. */
 export type Afectacion = "Gravado" | "Inafecto";
 /** Catálogo 09 de SUNAT, los motivos que el sistema emite. */
-export type MotivoNota = "AnulacionOperacion" | "AnulacionErrorRuc" | "DevolucionTotal" | "DevolucionPorItem";
+export type MotivoNota =
+  | "AnulacionOperacion"
+  | "AnulacionErrorRuc"
+  | "DescuentoGlobal"
+  | "DescuentoPorItem"
+  | "DevolucionTotal"
+  | "DevolucionPorItem";
 export type TipoDocumento = "SinDocumento" | "Dni" | "Ruc";
 export type EstadoSunat = "Pendiente" | "Aceptado" | "Rechazado" | "Error" | "Anulado";
 /** Estado de una comunicación de baja: se envía, SUNAT da un ticket y luego responde. */
@@ -76,9 +82,9 @@ export interface LineaDetalle {
   precioUnitario: number;
   valorVenta: number;
   igv: number;
-  /** Cantidad ya devuelta con notas de crédito no rechazadas. */
+  /** Cantidad ya devuelta con notas de crédito vigentes (los descuentos no devuelven unidades). */
   acreditado: number;
-  /** Valor de venta (sin IGV) e IGV ya acreditados de la línea. */
+  /** Valor de venta (sin IGV) e IGV ya acreditados de la línea, por devoluciones y descuentos. */
   valorAcreditado: number;
   igvAcreditado: number;
   afectacion: Afectacion;
@@ -255,7 +261,15 @@ export const api = {
     pedir<ComprobanteDetalle>("/api/comprobantes", { method: "POST", body: JSON.stringify(cuerpo) }),
   emitirNota: (
     id: number,
-    cuerpo: { motivo: MotivoNota; sustento: string; items?: { orden: number; cantidad: number }[] },
+    cuerpo: {
+      motivo: MotivoNota;
+      sustento: string;
+      items?: { orden: number; cantidad: number }[];
+      /** Descuento global: importe con IGV. */
+      importe?: number;
+      /** Descuento por ítem: línea del original e importe con IGV. */
+      descuentos?: { orden: number; importe: number }[];
+    },
   ) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-credito`, { method: "POST", body: JSON.stringify(cuerpo) }),
   emitirNotaDebito: (
     id: number,

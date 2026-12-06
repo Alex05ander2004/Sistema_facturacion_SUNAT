@@ -3,7 +3,7 @@
 import { useId, useMemo, useState, useTransition } from "react";
 import { emitirNotaCredito } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
-import type { ComprobanteDetalle, MotivoNota, Serie } from "@/lib/api";
+import type { Afectacion, ComprobanteDetalle, MotivoNota, Serie } from "@/lib/api";
 import { formatoCredito, formatoSoles, MOTIVOS_NOTA, redondear, TASA_IGV, UNIDADES } from "@/lib/formato";
 
 /** Igual que el backend (Comprobante.LargoMaximoSustento). */
@@ -11,42 +11,82 @@ const LARGO_SUSTENTO = 250;
 
 const numero = (texto: string) => Number(texto.replace(",", "."));
 
+/** Un importe válido: mayor que cero y con dos decimales como máximo. */
+const importeValido = (n: number) => n > 0 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-9;
+
+/**
+ * Igual que el backend (ComprobanteLinea.Descuento): el valor sin IGV se redondea y el IGV es la diferencia,
+ * así la nota acredita exactamente el importe escrito.
+ */
+const partirImporte = (importe: number, afectacion: Afectacion) => {
+  if (afectacion !== "Gravado") return { valorVenta: importe, igv: 0 };
+  const valorVenta = redondear(importe / (1 + TASA_IGV));
+  return { valorVenta, igv: redondear(importe - valorVenta) };
+};
+
+const PLACEHOLDER_SUSTENTO: Record<"devolucion" | "descuento", string> = {
+  devolucion: "Por ejemplo: el cliente devolvió un café por llegar frío.",
+  descuento: "Por ejemplo: descuento por pronto pago acordado con el cliente.",
+};
+
 export function FormularioNota({ comprobante: c, serie }: { comprobante: ComprobanteDetalle; serie: Serie }) {
   const idBase = useId();
-  // Solo las notas de crédito restan; una de débito no cambia lo vendido.
-  const tieneNotas = c.notas.some((n) => n.tipo === "NotaCredito" && n.estado !== "Rechazado");
+  // Solo las notas de crédito vigentes restan; una de débito no cambia lo vendido.
+  const vigentes = c.notas.filter((n) => n.tipo === "NotaCredito" && n.estado !== "Rechazado" && n.estado !== "Anulado");
+  const tieneNotas = vigentes.length > 0;
+  const saldo = redondear(c.total - vigentes.reduce((s, n) => s + n.total, 0));
   const motivos = (Object.keys(MOTIVOS_NOTA) as MotivoNota[]).filter(
-    (m) => m !== "AnulacionErrorRuc" || c.tipo === "Factura",
+    (m) => !MOTIVOS_NOTA[m].soloFactura || c.tipo === "Factura",
   );
 
   const [motivo, setMotivo] = useState<MotivoNota>(tieneNotas ? "DevolucionPorItem" : "AnulacionOperacion");
-  // Cantidad a devolver por línea, como texto mientras se escribe. Vacío: no se devuelve.
+  // Lo que se escribe por línea, como texto: cantidad a devolver o importe a descontar. Vacío: esa línea no va.
   const [cantidades, setCantidades] = useState<Record<number, string>>({});
+  const [importes, setImportes] = useState<Record<number, string>>({});
+  const [importeGlobal, setImporteGlobal] = useState("");
   const [sustento, setSustento] = useState("");
   const [enviarAhora, setEnviarAhora] = useState(true);
   const [error, setError] = useState<string>();
   const [emitiendo, iniciar] = useTransition();
 
   const porItem = motivo === "DevolucionPorItem";
+  const descuentoItem = motivo === "DescuentoPorItem";
+  const descuentoGlobal = motivo === "DescuentoGlobal";
+  const esDescuento = descuentoItem || descuentoGlobal;
+  // El descuento global va con la afectación de las líneas; si mezclan, el backend pide descontar por ítem.
+  const afectacionGlobal = c.lineas[0]?.afectacion ?? "Gravado";
 
   const calculo = useMemo(() => {
     const filas = c.lineas.map((l) => {
       const disponible = redondear((l.cantidad - l.acreditado) * 10000) / 10000;
+      const queda = redondear(l.valorVenta + l.igv - l.valorAcreditado - l.igvAcreditado);
+      if (descuentoItem) {
+        const importe = numero(importes[l.orden] ?? "") || 0;
+        return { linea: l, disponible, queda, cantidad: 0, importe, ...partirImporte(importe, l.afectacion) };
+      }
+      if (descuentoGlobal) return { linea: l, disponible, queda, cantidad: 0, importe: 0, valorVenta: 0, igv: 0 };
       const cantidad = porItem ? numero(cantidades[l.orden] ?? "") || 0 : l.cantidad;
       // Igual que el backend: lo último que queda de una línea se acredita por diferencia, al céntimo.
       const cierra = cantidad > 0 && cantidad === disponible;
       const valorVenta = cierra ? redondear(l.valorVenta - l.valorAcreditado) : redondear(cantidad * l.valorUnitario);
       const igv = cierra ? redondear(l.igv - l.igvAcreditado) : redondear(valorVenta * TASA_IGV);
-      return { linea: l, disponible, cantidad, valorVenta, igv };
+      return { linea: l, disponible, queda, cantidad, importe: redondear(valorVenta + igv), valorVenta, igv };
     });
-    const gravado = redondear(filas.reduce((s, f) => s + f.valorVenta, 0));
-    const igv = redondear(filas.reduce((s, f) => s + f.igv, 0));
-    return { filas, gravado, igv, total: redondear(gravado + igv) };
-  }, [c.lineas, cantidades, porItem]);
+
+    const partes = descuentoGlobal
+      ? [{ afectacion: afectacionGlobal, ...partirImporte(numero(importeGlobal) || 0, afectacionGlobal) }]
+      : filas.map((f) => ({ afectacion: f.linea.afectacion, valorVenta: f.valorVenta, igv: f.igv }));
+    const suma = (a: Afectacion) =>
+      redondear(partes.filter((p) => p.afectacion === a).reduce((s, p) => s + p.valorVenta, 0));
+    const gravado = suma("Gravado");
+    const inafecto = suma("Inafecto");
+    const igv = redondear(partes.reduce((s, p) => s + p.igv, 0));
+    return { filas, gravado, inafecto, igv, total: redondear(gravado + inafecto + igv) };
+  }, [c.lineas, cantidades, importes, importeGlobal, porItem, descuentoItem, descuentoGlobal, afectacionGlobal]);
 
   const validar = (): string | undefined => {
     if (MOTIVOS_NOTA[motivo].total && tieneNotas)
-      return "Este comprobante ya tiene notas: solo cabe devolver por ítem lo que falta.";
+      return "Este comprobante ya tiene notas: solo cabe devolver por ítem lo que falta o descontar.";
     if (porItem) {
       const elegidas = calculo.filas.filter((f) => f.cantidad !== 0);
       if (elegidas.length === 0) return "Indica cuántas unidades se devuelven de al menos un ítem.";
@@ -55,7 +95,27 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
         return mala.cantidad > 0
           ? `De ${mala.linea.descripcion} quedan ${mala.disponible} por devolver.`
           : "Las cantidades deben ser mayores que cero.";
+      const excedida = elegidas.find((f) => f.importe > f.queda);
+      if (excedida)
+        return `${excedida.linea.descripcion} tuvo un descuento: devolver esa cantidad supera lo que queda de la línea (${formatoSoles(excedida.queda)}). Devuelve todo lo que falta.`;
     }
+    if (descuentoItem) {
+      const elegidas = calculo.filas.filter((f) => (importes[f.linea.orden] ?? "").trim() !== "");
+      if (elegidas.length === 0) return "Escribe el descuento de al menos un ítem.";
+      const mala = elegidas.find((f) => !importeValido(f.importe));
+      if (mala) return `El descuento de ${mala.linea.descripcion} debe ser mayor que cero, con dos decimales como máximo.`;
+      const excedida = elegidas.find((f) => f.importe >= f.queda);
+      if (excedida)
+        return `El descuento de ${excedida.linea.descripcion} debe ser menor que lo que queda de la línea (${formatoSoles(excedida.queda)}). Para acreditarla entera, devuélvela.`;
+    }
+    if (descuentoGlobal) {
+      const importe = numero(importeGlobal);
+      if (!importeValido(importe)) return "Escribe el descuento: un importe mayor que cero, con dos decimales como máximo.";
+      if (importe >= saldo)
+        return `El descuento debe ser menor que lo que queda de ${c.numero} (${formatoSoles(saldo)}). Para acreditarlo todo, anula la operación.`;
+    }
+    if (calculo.total > saldo)
+      return `La nota acredita ${formatoSoles(calculo.total)} y de ${c.numero} solo quedan ${formatoSoles(saldo)} por acreditar.`;
     if (!sustento.trim()) return "Explica el motivo: va impreso en la nota y en el XML para SUNAT.";
   };
 
@@ -71,11 +131,24 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
         motivo,
         sustento: sustento.trim(),
         items: calculo.filas.filter((f) => f.cantidad > 0).map((f) => ({ orden: f.linea.orden, cantidad: f.cantidad })),
+        importe: descuentoGlobal ? numero(importeGlobal) : undefined,
+        descuentos: calculo.filas
+          .filter((f) => descuentoItem && f.importe > 0)
+          .map((f) => ({ orden: f.linea.orden, importe: f.importe })),
         enviarAhora,
       });
       if (r?.error) setError(r.error);
     });
   };
+
+  const titulo = descuentoGlobal
+    ? "Cuánto se descuenta"
+    : descuentoItem
+      ? "Qué ítems se rebajan"
+      : porItem
+        ? "Qué se devuelve"
+        : "Se acredita todo el comprobante";
+  const importeEscrito = numero(importeGlobal);
 
   return (
     <form onSubmit={emitir} className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -105,7 +178,10 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
                     value={m}
                     checked={motivo === m}
                     disabled={bloqueado}
-                    onChange={() => setMotivo(m)}
+                    onChange={() => {
+                      setMotivo(m);
+                      setError(undefined);
+                    }}
                     className="sr-only"
                   />
                   <span className="flex items-baseline gap-2">
@@ -119,76 +195,164 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
               );
             })}
           </div>
+          {c.tipo === "Boleta" && (
+            <p className="ayuda mt-3">
+              Una boleta no admite descuentos por nota de crédito: SUNAT los observa. Devuelve los ítems o anula la
+              operación.
+            </p>
+          )}
         </fieldset>
 
-        <section className="tarjeta overflow-x-auto">
-          <h2 className="border-b border-renglon px-5 py-3 font-bold text-texto">
-            {porItem ? "Qué se devuelve" : "Se acredita todo el comprobante"}
-          </h2>
-          <table className="libro [&_td]:px-3 [&_th]:px-3">
-            <thead>
-              <tr>
-                <th>Descripción</th>
-                <th className="text-right">Vendido</th>
-                {tieneNotas && <th className="text-right">Ya devuelto</th>}
-                <th className="w-32 text-right">{porItem ? "Devolver" : "Se acredita"}</th>
-                <th className="w-28 text-right">Importe</th>
-              </tr>
-            </thead>
-            <tbody>
-              {calculo.filas.map((f) => {
-                const l = f.linea;
-                const agotada = f.disponible <= 0;
-                return (
-                  <tr key={l.orden} className={agotada ? "text-texto-suave" : undefined}>
-                    <td className="min-w-44">
-                      {l.descripcion}
-                      <span className="block text-[13px] text-texto-suave">
-                        {l.codigo}, {formatoSoles(l.precioUnitario)} c/u
-                      </span>
-                    </td>
-                    <td className="monto text-right whitespace-nowrap">
-                      {l.cantidad}{" "}
-                      <span className="text-[13px] text-texto-suave">{UNIDADES[l.unidadMedida] ?? l.unidadMedida}</span>
-                    </td>
-                    {tieneNotas && (
-                      <td className="monto text-right whitespace-nowrap text-numeradora">{l.acreditado || "—"}</td>
+        {descuentoGlobal ? (
+          <section className="tarjeta p-5">
+            <h2 className="font-bold text-texto">
+              <label htmlFor={`${idBase}-global`}>{titulo}</label>
+            </h2>
+            <p className="ayuda mb-4">El importe es con IGV: lo que el cliente deja de pagar.</p>
+            <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+              <div className="relative w-52">
+                <span className="monto pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-texto-suave">
+                  S/
+                </span>
+                <input
+                  id={`${idBase}-global`}
+                  className="campo monto py-2.5 pl-9 text-right text-xl font-bold"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={importeGlobal}
+                  onChange={(e) => setImporteGlobal(e.target.value)}
+                />
+              </div>
+              <p className="pb-2 text-sm text-texto-suave">
+                Quedan <span className="monto font-semibold text-texto">{formatoSoles(saldo)}</span> por acreditar
+                {saldo !== c.total && <> de {formatoSoles(c.total)}</>}
+                {importeValido(importeEscrito) && importeEscrito < saldo && (
+                  <>; el descuento es el {((importeEscrito / saldo) * 100).toFixed(1)} % de eso</>
+                )}
+                .
+              </p>
+            </div>
+            <p className="mt-4 border-t border-renglon-suave pt-3 text-sm text-texto-suave">
+              La nota lleva una sola línea, «Descuento global sobre {c.numero}». No cambia lo vendido: después aún se
+              puede devolver mercadería, sin pasar de lo que quede.
+            </p>
+          </section>
+        ) : (
+          <section className="tarjeta">
+            <h2 className="border-b border-renglon px-5 py-3 font-bold text-texto">{titulo}</h2>
+            <div className="overflow-x-auto">
+              <table className="libro [&_td]:px-3 [&_th]:px-3">
+                <thead>
+                  <tr>
+                    <th>Descripción</th>
+                    {descuentoItem ? (
+                      <>
+                        <th className="text-right">Cobrado</th>
+                        {tieneNotas && <th className="text-right">Queda</th>}
+                        <th className="w-36 text-right">Descuento (S/)</th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="text-right">Vendido</th>
+                        {tieneNotas && <th className="text-right">Ya devuelto</th>}
+                        <th className="w-32 text-right">{porItem ? "Devolver" : "Se acredita"}</th>
+                      </>
                     )}
-                    <td className="text-right">
-                      {!porItem ? (
-                        <span className="monto">{l.cantidad}</span>
-                      ) : agotada ? (
-                        <span className="text-sm">Devuelto</span>
-                      ) : (
-                        <>
-                          <input
-                            id={`${idBase}-l${l.orden}`}
-                            aria-label={`Cantidad a devolver de ${l.descripcion}`}
-                            className="campo monto text-right"
-                            inputMode="decimal"
-                            placeholder="0"
-                            value={cantidades[l.orden] ?? ""}
-                            onChange={(e) => setCantidades((cs) => ({ ...cs, [l.orden]: e.target.value }))}
-                          />
-                          <button
-                            type="button"
-                            className="enlace mt-1 text-[13px]"
-                            onClick={() => setCantidades((cs) => ({ ...cs, [l.orden]: String(f.disponible) }))}
-                          >
-                            Todo ({f.disponible})
-                          </button>
-                        </>
-                      )}
-                    </td>
-                    <td className="monto text-right whitespace-nowrap font-semibold">
-                      {f.valorVenta > 0 ? formatoSoles(f.valorVenta + f.igv) : "—"}
-                    </td>
+                    <th className="w-28 text-right">Importe</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
+                </thead>
+                <tbody>
+                  {calculo.filas.map((f) => {
+                    const l = f.linea;
+                    const agotada = descuentoItem ? f.queda <= 0 : f.disponible <= 0;
+                    return (
+                      <tr key={l.orden} className={agotada ? "text-texto-suave" : undefined}>
+                        <td className="min-w-44">
+                          {l.descripcion}
+                          <span className="block text-[13px] text-texto-suave">
+                            {l.codigo}, {formatoSoles(l.precioUnitario)} c/u
+                          </span>
+                        </td>
+                        {descuentoItem ? (
+                          <>
+                            <td className="monto text-right whitespace-nowrap">
+                              {formatoSoles(redondear(l.valorVenta + l.igv))}
+                              <span className="block text-[13px] text-texto-suave">
+                                {l.cantidad} {UNIDADES[l.unidadMedida] ?? l.unidadMedida}
+                              </span>
+                            </td>
+                            {tieneNotas && (
+                              <td className="monto text-right whitespace-nowrap text-numeradora">{formatoSoles(f.queda)}</td>
+                            )}
+                            <td className="text-right">
+                              {agotada ? (
+                                <span className="text-sm">Acreditado</span>
+                              ) : (
+                                <input
+                                  aria-label={`Descuento para ${l.descripcion}, en soles con IGV`}
+                                  className="campo monto text-right"
+                                  inputMode="decimal"
+                                  placeholder="0.00"
+                                  value={importes[l.orden] ?? ""}
+                                  onChange={(e) => setImportes((is) => ({ ...is, [l.orden]: e.target.value }))}
+                                />
+                              )}
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="monto text-right whitespace-nowrap">
+                              {l.cantidad}{" "}
+                              <span className="text-[13px] text-texto-suave">{UNIDADES[l.unidadMedida] ?? l.unidadMedida}</span>
+                            </td>
+                            {tieneNotas && (
+                              <td className="monto text-right whitespace-nowrap text-numeradora">{l.acreditado || "—"}</td>
+                            )}
+                            <td className="text-right">
+                              {!porItem ? (
+                                <span className="monto">{l.cantidad}</span>
+                              ) : agotada ? (
+                                <span className="text-sm">Devuelto</span>
+                              ) : (
+                                <>
+                                  <input
+                                    id={`${idBase}-l${l.orden}`}
+                                    aria-label={`Cantidad a devolver de ${l.descripcion}`}
+                                    className="campo monto text-right"
+                                    inputMode="decimal"
+                                    placeholder="0"
+                                    value={cantidades[l.orden] ?? ""}
+                                    onChange={(e) => setCantidades((cs) => ({ ...cs, [l.orden]: e.target.value }))}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="enlace mt-1 text-[13px]"
+                                    onClick={() => setCantidades((cs) => ({ ...cs, [l.orden]: String(f.disponible) }))}
+                                  >
+                                    Todo ({f.disponible})
+                                  </button>
+                                </>
+                              )}
+                            </td>
+                          </>
+                        )}
+                        <td className="monto text-right whitespace-nowrap font-semibold">
+                          {f.importe > 0 ? formatoSoles(f.importe) : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {descuentoItem && (
+              <p className="border-t border-renglon-suave px-5 py-3 text-sm text-texto-suave">
+                Escribe el descuento con IGV, por toda la línea. Cada ítem rebajado va en la nota como «Descuento:» y su
+                descripción; no se devuelven unidades.
+              </p>
+            )}
+          </section>
+        )}
 
         <section className="tarjeta p-5">
           <div className="flex items-baseline justify-between">
@@ -203,7 +367,7 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
             id={`${idBase}-sustento`}
             className="campo min-h-24"
             maxLength={LARGO_SUSTENTO}
-            placeholder="Por ejemplo: el cliente devolvió un café por llegar frío."
+            placeholder={PLACEHOLDER_SUSTENTO[esDescuento ? "descuento" : "devolucion"]}
             value={sustento}
             onChange={(e) => setSustento(e.target.value)}
           />
@@ -227,6 +391,12 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
               <dt>Op. gravada</dt>
               <dd>{formatoSoles(calculo.gravado)}</dd>
             </div>
+            {calculo.inafecto > 0 && (
+              <div className="flex justify-between text-texto-suave">
+                <dt>Op. inafecta</dt>
+                <dd>{formatoSoles(calculo.inafecto)}</dd>
+              </div>
+            )}
             <div className="flex justify-between text-texto-suave">
               <dt>IGV (18%)</dt>
               <dd>{formatoSoles(calculo.igv)}</dd>
@@ -236,6 +406,11 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
               <dd className="total-final text-numeradora">{formatoCredito(calculo.total)}</dd>
             </div>
           </dl>
+          {tieneNotas && (
+            <p className="text-[13px] text-texto-suave">
+              De {c.numero} quedan <span className="monto">{formatoSoles(saldo)}</span> por acreditar.
+            </p>
+          )}
 
           <label className="flex items-start gap-2 text-sm text-texto">
             <input

@@ -6,12 +6,17 @@ namespace Facturacion.Application;
 /// <summary>Ítem a devolver: número de línea del comprobante original y cantidad.</summary>
 public sealed record ItemNota(int Orden, decimal Cantidad);
 
+/// <summary>Descuento de una línea: número de línea del comprobante original e importe con IGV.</summary>
+public sealed record DescuentoNota(int Orden, decimal Importe);
+
 /// <summary>
 /// Pedido de nota de crédito. Sin serie, se usa la primera serie de notas con la letra del comprobante
-/// (FC01 para una factura, BC01 para una boleta). Los ítems solo se envían en devolución por ítem.
+/// (FC01 para una factura, BC01 para una boleta). Los ítems solo se envían en devolución por ítem;
+/// el importe, en descuento global; los descuentos, en descuento por ítem.
 /// </summary>
 public sealed record EmitirNotaCreditoSolicitud(
-    MotivoNotaCredito Motivo, string Sustento, string? Serie = null, IReadOnlyList<ItemNota>? Items = null);
+    MotivoNotaCredito Motivo, string Sustento, string? Serie = null, IReadOnlyList<ItemNota>? Items = null,
+    decimal? Importe = null, IReadOnlyList<DescuentoNota>? Descuentos = null);
 
 /// <summary>
 /// Caso de uso: emitir una nota de crédito sobre una factura o boleta aceptada.
@@ -40,7 +45,8 @@ public sealed class EmitirNotaCredito(
 
         var items = (solicitud.Items ?? []).Select(i => (i.Orden, i.Cantidad)).ToList();
         var nota = Comprobante.EmitirNotaCredito(
-            serie, original, previas, solicitud.Motivo, solicitud.Sustento, reloj.Hoy, items);
+            serie, original, previas, solicitud.Motivo, solicitud.Sustento, reloj.Hoy, items,
+            solicitud.Importe, solicitud.Descuentos?.Select(d => (d.Orden, d.Importe)).ToList());
 
         var emisor = await db.Emisores.SingleAsync(ct);
         var firmado = firmador.Firmar(generador.Generar(nota, emisor));

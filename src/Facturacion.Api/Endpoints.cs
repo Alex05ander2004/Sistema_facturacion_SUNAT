@@ -69,11 +69,7 @@ public sealed record ComprobanteDetalle(
 
     public static ComprobanteDetalle Desde(Comprobante c, IReadOnlyCollection<Comprobante> notas, IReadOnlyCollection<ComunicacionBaja>? bajas = null)
     {
-        var acreditado = notas.Where(n => n.Tipo == TipoComprobante.NotaCredito && n.EstaVigente)
-            .SelectMany(n => n.Lineas)
-            .GroupBy(l => l.OrdenOriginal ?? 0)
-            .ToDictionary(g => g.Key, g => Acreditado.Sumar(g));
-        return Desde(c, notas, acreditado, bajas ?? []);
+        return Desde(c, notas, Acreditado.PorLinea(notas), bajas ?? []);
     }
 
     private static ComprobanteDetalle Desde(
@@ -210,7 +206,9 @@ public static class Endpoints
             .WithSummary("Emitir una nota de crédito sobre una factura o boleta aceptada")
             .WithDescription("Motivos: AnulacionOperacion, AnulacionErrorRuc (solo facturas) y DevolucionTotal acreditan todo el "
                 + "comprobante y solo caben si no tiene otras notas. DevolucionPorItem acredita los ítems indicados "
-                + "(orden de la línea y cantidad), hasta lo que falte devolver. Sin serie, se usa FC01 para facturas y BC01 para boletas. "
+                + "(orden de la línea y cantidad), hasta lo que falte devolver. DescuentoGlobal rebaja un importe con IGV del "
+                + "comprobante entero (importe); DescuentoPorItem, de las líneas indicadas (descuentos: orden e importe con IGV). "
+                + "Ninguna nota acredita más de lo que queda del comprobante tras las anteriores. Sin serie, se usa FC01 para facturas y BC01 para boletas. "
                 + "La nota queda pendiente de envío a SUNAT, como cualquier comprobante.");
 
         api.MapGet("/{id:int}/xml", async (int id, FacturacionDbContext db) =>

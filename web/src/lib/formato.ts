@@ -62,24 +62,42 @@ export const MOTIVOS_NOTA = {
     nombre: "Anulación de la operación",
     ayuda: "La venta no se realizó o se deshizo por completo.",
     total: true,
+    soloFactura: false,
   },
   AnulacionErrorRuc: {
     codigo: "02",
     nombre: "Anulación por error en el RUC",
     ayuda: "Se facturó a un RUC equivocado. Luego emite la factura correcta.",
     total: true,
+    soloFactura: true,
+  },
+  DescuentoGlobal: {
+    codigo: "04",
+    nombre: "Descuento global",
+    ayuda: "Rebajas un monto de toda la factura, como un pronto pago.",
+    total: false,
+    soloFactura: true,
+  },
+  DescuentoPorItem: {
+    codigo: "05",
+    nombre: "Descuento por ítem",
+    ayuda: "Rebajas el precio de algunos ítems; nada se devuelve.",
+    total: false,
+    soloFactura: true,
   },
   DevolucionTotal: {
     codigo: "06",
     nombre: "Devolución total",
     ayuda: "El cliente devolvió todo lo comprado.",
     total: true,
+    soloFactura: false,
   },
   DevolucionPorItem: {
     codigo: "07",
     nombre: "Devolución por ítem",
     ayuda: "El cliente devolvió parte: eliges qué y cuánto.",
     total: false,
+    soloFactura: false,
   },
 } as const;
 

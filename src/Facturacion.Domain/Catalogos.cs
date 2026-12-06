@@ -30,13 +30,15 @@ public enum Afectacion
 }
 
 /// <summary>
-/// Catálogo 09 de SUNAT: motivo de la nota de crédito. Solo los que anulan o devuelven
-/// ítems del comprobante original; descuentos y bonificaciones usan otra estructura.
+/// Catálogo 09 de SUNAT: motivo de la nota de crédito. Los que anulan o devuelven ítems del
+/// comprobante original y los descuentos posteriores a la venta (global o por ítem).
 /// </summary>
 public enum MotivoNotaCredito
 {
     AnulacionOperacion = 1,
     AnulacionErrorRuc = 2,
+    DescuentoGlobal = 4,
+    DescuentoPorItem = 5,
     DevolucionTotal = 6,
     DevolucionPorItem = 7,
 }
@@ -77,6 +79,8 @@ public static class Catalogos
     {
         MotivoNotaCredito.AnulacionOperacion => "Anulación de la operación",
         MotivoNotaCredito.AnulacionErrorRuc => "Anulación por error en el RUC",
+        MotivoNotaCredito.DescuentoGlobal => "Descuento global",
+        MotivoNotaCredito.DescuentoPorItem => "Descuento por ítem",
         MotivoNotaCredito.DevolucionTotal => "Devolución total",
         MotivoNotaCredito.DevolucionPorItem => "Devolución por ítem",
         _ => motivo.ToString(),
@@ -102,7 +106,12 @@ public static class Catalogos
     };
 
     /// <summary>Los motivos que acreditan el comprobante completo (todas sus líneas, cantidad total).</summary>
-    public static bool EsTotal(this MotivoNotaCredito motivo) => motivo != MotivoNotaCredito.DevolucionPorItem;
+    public static bool EsTotal(this MotivoNotaCredito motivo) =>
+        motivo is MotivoNotaCredito.AnulacionOperacion or MotivoNotaCredito.AnulacionErrorRuc or MotivoNotaCredito.DevolucionTotal;
+
+    /// <summary>Los motivos que rebajan el precio sin devolver unidades: no cuentan como cantidad devuelta.</summary>
+    public static bool EsDescuento(this MotivoNotaCredito motivo) =>
+        motivo is MotivoNotaCredito.DescuentoGlobal or MotivoNotaCredito.DescuentoPorItem;
 
     /// <summary>Catálogo 51: venta interna.</summary>
     public const string TipoOperacionVentaInterna = "0101";

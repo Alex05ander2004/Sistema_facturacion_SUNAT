@@ -194,6 +194,40 @@ public class NotaCreditoTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, rB.StatusCode);
     }
 
+    [Fact]
+    public async Task Los_descuentos_rebajan_importes_sin_devolver_unidades_y_respetan_el_saldo()
+    {
+        var (id, _) = await Aceptado();
+        var total = (await _http.GetFromJsonAsync<JsonElement>($"/api/comprobantes/{id}")).GetProperty("total").GetDecimal();
+
+        var r = await EmitirNota(id, new
+        {
+            motivo = "DescuentoPorItem", sustento = "Catering llegó tarde",
+            descuentos = new[] { new { orden = 2, importe = 20m } },
+        });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var nota = await r.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(20m, nota.GetProperty("total").GetDecimal());
+        Assert.Equal("Descuento por ítem", nota.GetProperty("nota").GetProperty("motivoDescripcion").GetString());
+        (await _http.PostAsync($"/api/comprobantes/{nota.GetProperty("id").GetInt32()}/enviar", null)).EnsureSuccessStatusCode();
+
+        var detalle = await _http.GetFromJsonAsync<JsonElement>($"/api/comprobantes/{id}");
+        var catering = detalle.GetProperty("lineas")[1];
+        Assert.Equal(0m, catering.GetProperty("acreditado").GetDecimal());
+        Assert.Equal(20m, catering.GetProperty("valorAcreditado").GetDecimal() + catering.GetProperty("igvAcreditado").GetDecimal());
+
+        var queda = total - 20m;
+        Assert.Contains("menor que lo que queda",
+            await Titulo(await EmitirNota(id, new { motivo = "DescuentoGlobal", sustento = "x", importe = queda })));
+        Assert.Contains("ya tiene notas",
+            await Titulo(await EmitirNota(id, new { motivo = "DevolucionTotal", sustento = "x" })));
+
+        var global = await EmitirNota(id, new { motivo = "DescuentoGlobal", sustento = "Pronto pago", importe = 5.5m });
+        Assert.Equal(HttpStatusCode.Created, global.StatusCode);
+        var xml = await _http.GetStringAsync($"/api/comprobantes/{(await global.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32()}/xml");
+        Assert.Contains("<cbc:ResponseCode>04</cbc:ResponseCode>", xml);
+    }
+
     private async Task<int> UltimoCorrelativo(string serie)
     {
         var series = await _http.GetFromJsonAsync<JsonElement>("/api/series");
