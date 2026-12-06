@@ -4,6 +4,24 @@ API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IG
 
 > Estado: **etapas 1 a 15 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas y envío de boletas por resumen diario. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
+Para probarlo sin instalar nada más que Docker, ver [Demo en un comando](#demo-en-un-comando).
+
+![Lista de comprobantes, todos aceptados por SUNAT](docs/capturas/comprobantes.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/capturas/emitir.png" alt="Emisión de una factura con los totales calculados mientras se llenan las líneas"></td>
+    <td width="50%"><img src="docs/capturas/detalle.png" alt="Detalle de la factura F001-1 con la respuesta de SUNAT"></td>
+  </tr>
+  <tr>
+    <td>Emisión: el número que le toca, el IGV y el total se calculan mientras se llenan las líneas.</td>
+    <td>Detalle: líneas, totales y la respuesta de SUNAT leída del CDR.</td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/capturas/pdf.png" alt="Representación impresa en PDF de la factura F001-1, con código QR" width="640"></p>
+<p align="center">Representación impresa en PDF, con el código QR y el valor resumen de la firma.</p>
+
 ## Qué resuelve
 
 Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica más que guardar una venta:
