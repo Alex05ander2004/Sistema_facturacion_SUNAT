@@ -131,6 +131,32 @@ export async function enviarComprobante(id: number): Promise<Resultado> {
   }
 }
 
+export async function cobrarCuota(
+  id: number,
+  numero: number,
+): Promise<Resultado> {
+  try {
+    await api.cobrarCuota(id, numero);
+    refresh();
+    return { ok: `Cuota ${numero} cobrada.` };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
+
+export async function anularCobroCuota(
+  id: number,
+  numero: number,
+): Promise<Resultado> {
+  try {
+    await api.anularCobroCuota(id, numero);
+    refresh();
+    return { ok: `La cuota ${numero} vuelve a estar por cobrar.` };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
+
 export async function consultarCdr(id: number): Promise<Resultado> {
   try {
     const r = await api.consultarCdr(id);
@@ -151,6 +177,8 @@ export interface SolicitudEmision {
   items: { productoId: number; cantidad: number }[];
   /** Código del servicio sujeto a detracción, si la factura lo está. */
   detraccion?: string;
+  /** Al crédito; sin cuotas, al contado. */
+  cuotas?: { monto: number; vencimiento: string }[];
   enviarAhora: boolean;
 }
 
@@ -164,6 +192,7 @@ export async function emitirComprobante(
       clienteId: solicitud.clienteId,
       items: solicitud.items,
       detraccion: solicitud.detraccion,
+      cuotas: solicitud.cuotas,
     });
     id = c.id;
   } catch (e) {

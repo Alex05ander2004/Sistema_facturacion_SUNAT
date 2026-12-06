@@ -17,11 +17,13 @@ import {
   formatoFechaHora,
   formatoMonto,
   hoyEnLima,
+  plazoCuota,
   redondear,
   TIPOS_COMPROBANTE,
   TIPOS_DOCUMENTO,
   UNIDADES,
 } from "@/lib/formato";
+import { BotonCobro } from "./boton-cobro";
 import { BotonConsultar } from "./boton-consultar";
 import { BotonEnviar } from "./boton-enviar";
 import { BotonProcesarBaja } from "./boton-procesar-baja";
@@ -228,6 +230,8 @@ async function Detalle({
 
           {c.detraccion && <Detraccion d={c.detraccion} />}
 
+          {c.formaPago === "Credito" && <Cuotas c={c} />}
+
           <section className="tarjeta overflow-x-auto">
             <h2 className="border-b border-renglon px-4 py-2.5 font-bold text-texto">
               Representación impresa
@@ -422,6 +426,111 @@ function Detraccion({
         />
         <Dato etiqueta="Cuenta" valor={d.cuenta} className="monto" />
       </div>
+    </section>
+  );
+}
+
+/**
+ * Factura al crédito: las cuotas que van en el XML y, por cada una, si ya se cobró. Los cobros solo los lleva
+ * el sistema; en una factura rechazada o dada de baja no hay nada que cobrar.
+ */
+function Cuotas({ c }: { c: ComprobanteDetalle }) {
+  const hoy = hoyEnLima();
+  const sinCobro = c.estado === "Rechazado" || c.estado === "Anulado";
+  const porCobrar = redondear(
+    c.cuotas.filter((q) => !q.fechaCobro).reduce((s, q) => s + q.monto, 0),
+  );
+
+  return (
+    <section className="tarjeta overflow-x-auto">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-renglon px-4 py-3">
+        <div>
+          <h2 className="font-bold text-texto">
+            Al crédito en {c.cuotas.length}{" "}
+            {c.cuotas.length === 1 ? "cuota" : "cuotas"}
+          </h2>
+          <p className="text-sm text-texto-suave">
+            {sinCobro
+              ? `La factura fue ${c.estado === "Rechazado" ? "rechazada" : "dada de baja"}: no hay nada que cobrar.`
+              : c.detraccion
+                ? "Las cuotas suman el total menos la detracción, que el cliente deposita aparte."
+                : "Marca cada cuota cuando el cliente la pague; SUNAT no recibe los cobros."}
+          </p>
+        </div>
+        {!sinCobro && (
+          <p className="text-sm text-texto-suave">
+            Falta cobrar{" "}
+            <span className="monto text-lg font-bold text-texto">
+              {formatoMonto(porCobrar, c.moneda)}
+            </span>{" "}
+            de{" "}
+            <span className="monto">
+              {formatoMonto(c.montoPendiente, c.moneda)}
+            </span>
+          </p>
+        )}
+      </div>
+      <table className="libro">
+        <thead>
+          <tr>
+            <th>Cuota</th>
+            <th>Vence</th>
+            <th className="text-right">Monto</th>
+            <th>Cobro</th>
+            {!sinCobro && (
+              <th>
+                <span className="sr-only">Acción</span>
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {c.cuotas.map((q) => {
+            const plazo = plazoCuota(q.vencimiento, hoy);
+            return (
+              <tr key={q.numero}>
+                <td className="numero text-texto-suave">
+                  {String(q.numero).padStart(3, "0")}
+                </td>
+                <td className="monto whitespace-nowrap">
+                  {formatoFecha(q.vencimiento)}
+                </td>
+                <td className="monto text-right font-semibold whitespace-nowrap">
+                  {formatoMonto(q.monto, c.moneda)}
+                </td>
+                <td className="text-sm">
+                  {q.fechaCobro ? (
+                    <span className="font-semibold text-aceptado">
+                      Cobrada el {formatoFecha(q.fechaCobro)}
+                    </span>
+                  ) : sinCobro ? (
+                    <span className="text-texto-suave">Sin efecto</span>
+                  ) : (
+                    <span
+                      className={
+                        plazo.vencida
+                          ? "font-semibold text-numeradora"
+                          : "text-texto-suave"
+                      }
+                    >
+                      {plazo.texto}
+                    </span>
+                  )}
+                </td>
+                {!sinCobro && (
+                  <td className="w-40">
+                    <BotonCobro
+                      id={c.id}
+                      numero={q.numero}
+                      cobrada={q.fechaCobro !== null}
+                    />
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </section>
   );
 }

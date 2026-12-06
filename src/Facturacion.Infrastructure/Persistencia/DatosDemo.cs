@@ -78,16 +78,22 @@ public static class DatosDemo
         // Una semana de ventas, de la más antigua a hoy, para que el panel tenga historia desde el primer arranque.
         var semana = new (int DiasAtras, EmitirComprobanteSolicitud Venta)[]
         {
-            (6, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 2m), ("CAF-001", 6m))),
+            // Al crédito, una cuota que venció ayer y sigue sin cobrar: aparece como vencida en el panel.
+            (6, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 2m), ("CAF-001", 6m))
+                with { Cuotas = [new(248.00m, hoy.AddDays(-1))] }),
             (6, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("CAF-001", 3m))),
             (5, Venta("B001", TipoDocumentoIdentidad.Dni, ("EDU-001", 1m), ("LIB-001", 2m))),
-            (4, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 4m), ("SAN-001", 20m))),
+            // Al crédito en dos cuotas, a 15 y 45 días.
+            (4, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 4m), ("SAN-001", 20m))
+                with { Cuotas = [new(330.00m, hoy.AddDays(11)), new(330.00m, hoy.AddDays(41))] }),
             (4, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("SAN-001", 2m), ("CAF-001", 2m))),
             (3, Venta("F001", TipoDocumentoIdentidad.Ruc, ("CAF-001", 30m))),
             (2, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 1m), ("SAN-001", 6m))),
             (2, Venta("B001", TipoDocumentoIdentidad.Dni, ("LIB-001", 1m))),
             // S/ 815.00 en servicios: sujeta a detracción del 12 % (demás servicios gravados con el IGV).
-            (1, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 5m), ("CAF-001", 15m), ("SAN-001", 15m)) with { Detraccion = "037" }),
+            // Con detracción y al crédito: las dos cuotas suman el total menos la detracción (815.00 - 97.80).
+            (1, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 5m), ("CAF-001", 15m), ("SAN-001", 15m))
+                with { Detraccion = "037", Cuotas = [new(358.60m, hoy.AddDays(29)), new(358.60m, hoy.AddDays(59))] }),
             (0, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 3m), ("CAF-001", 12m), ("SAN-001", 12m))),
             (0, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("CAF-001", 2m), ("SAN-001", 1m))),
             (0, Venta("F001", TipoDocumentoIdentidad.Ruc, ("LIC-001", 1m))),

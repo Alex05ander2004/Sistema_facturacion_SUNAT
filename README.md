@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 17 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas y detracciones. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 18 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones y ventas al crédito en cuotas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 Para probarlo sin instalar nada más que Docker, ver [Demo en un comando](#demo-en-un-comando).
 
@@ -86,7 +86,7 @@ docker compose --profile completo up --build
 
 Abre <http://localhost:3000>. La pantalla de ingreso muestra la cuenta de demostración, con un botón que la llena por ti. La API queda en <http://localhost:8080>, con su documentación interactiva (Scalar).
 
-- La base arranca con una empresa emisora, sus series, productos, clientes y una semana de ventas: 14 facturas y boletas emitidas entre hace seis días y hoy, una en dólares y una con detracción, con productos gravados, exonerados e inafectos. Así el panel de inicio ya tiene historia.
+- La base arranca con una empresa emisora, sus series, productos, clientes y una semana de ventas: 14 facturas y boletas emitidas entre hace seis días y hoy, una en dólares, una con detracción y tres al crédito (una con una cuota ya vencida), con productos gravados, exonerados e inafectos. Así el panel de inicio ya tiene historia.
 - Esos comprobantes se envían solos al **servicio beta de SUNAT**, con el usuario público de pruebas `20000000001MODDATOS` / `moddatos`. En unos minutos pasan a **Aceptado** y tienen su CDR.
 - El beta a veces responde HTTP 401 cuando recibe varios envíos seguidos. El comprobante sigue Pendiente y el envío automático lo reintenta al minuto; no hace falta hacer nada.
 - La base de la demo usa el puerto 5434, el mismo que la de desarrollo: detén una antes de levantar la otra.
@@ -276,6 +276,17 @@ Una factura por un servicio sujeto al SPOT (Anexo 3) indica que el cliente debe 
 - **Dólares.** La detracción se informa en soles con el tipo de cambio del día; como el sistema no lo maneja, rechaza la detracción en facturas en dólares.
 - El servicio beta de SUNAT aceptó facturas con detracción de S/ 815.00 y S/ 900.00 (servicio 037, 12 %) con código 0 y sin observaciones.
 
+### Ventas al crédito
+
+Una factura se paga al contado o al crédito en cuotas, cada una con su monto y su fecha de vencimiento (RS 193-2020/SUNAT).
+
+- **Cuándo.** Solo facturas, de 1 a 24 cuotas. Cada cuota vence después de la emisión y de la anterior, y entre todas suman el monto neto pendiente: el total, o el total menos la detracción si la hay. En la API es el campo opcional `cuotas` (`[{ "monto": 300, "vencimiento": "2027-01-05" }]`); sin él, la factura es al contado.
+- **Web.** Al emitir una factura, "Forma de pago" cambia a Al crédito. Las cuotas se reparten solas en partes iguales hasta que se escribe un monto a mano, y debajo se ve cuánto suman contra lo que deben sumar.
+- **XML.** `PaymentTerms` con `FormaPago` / `Credito` y el monto neto pendiente, y después uno por cuota (`Cuota001`, `Cuota002`…) con su monto y `PaymentDueDate`. El PDF muestra la forma de pago y la tabla de cuotas.
+- **Cobros.** SUNAT no recibe los cobros: el sistema los registra por cuota para saber qué falta cobrar. Desde el detalle se marca una cuota como cobrada o se deshace el cobro; una factura rechazada o dada de baja no tiene nada que cobrar.
+- **Panel.** "Por cobrar" muestra lo pendiente por moneda, cuánto ya venció y las cuotas vencidas o que vencen en los próximos 30 días.
+- El servicio beta de SUNAT aceptó facturas al crédito de una y dos cuotas, también una con detracción, con código 0 y sin observaciones.
+
 ## Endpoints
 
 | Método | Ruta | Qué hace |
@@ -303,7 +314,9 @@ Una factura por un servicio sujeto al SPOT (Anexo 3) indica que el cliente debe 
 | `GET` | `/api/series`, `/api/emisor` | Configuración del emisor |
 | `PUT` | `/api/emisor/cuenta-detracciones` | Registra o quita la cuenta de detracciones del Banco de la Nación (solo administradores) |
 | `GET` | `/api/detracciones` | Servicios sujetos a detracción con su porcentaje |
-| `GET` | `/api/panel` | Ventas de hoy y del mes por moneda (con su IGV), ventas de los últimos 30 días y lo que necesita atención |
+| `POST` | `/api/comprobantes/{id}/cuotas/{numero}/cobro` | Registra el cobro de una cuota de una factura al crédito (hoy, o la `fecha` indicada) |
+| `DELETE` | `/api/comprobantes/{id}/cuotas/{numero}/cobro` | Deshace el cobro de una cuota |
+| `GET` | `/api/panel` | Ventas de hoy y del mes por moneda (con su IGV), ventas de los últimos 30 días, lo que necesita atención y lo que falta cobrar |
 | `POST` | `/api/auth/ingresar` | Inicia sesión y devuelve el token (`Authorization: Bearer ...`) |
 | `GET` | `/api/auth/yo` | Usuario de la sesión |
 | `POST` | `/api/auth/clave` | Cambia la contraseña propia y devuelve un token nuevo |
@@ -361,6 +374,7 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 15: boletas por resumen diario.** Ajuste de la empresa para informar boletas y sus notas en un resumen diario (estado 1), con envío automático desde el día siguiente y botón para enviar el de hoy. Probado contra el servicio beta.
 - [x] **Etapa 16: panel de inicio y demo.** Portada con el cuadre del día y del mes, gráfico de ventas de 30 días y lo que falta atender; lista de comprobantes adaptada al teléfono; demo con Docker en un comando, con una semana de ventas aceptadas por el servicio beta.
 - [x] **Etapa 17: detracciones.** Facturas por servicios del Anexo 3 del SPOT, con tipo de operación 1001, leyenda, cuenta del Banco de la Nación, porcentaje y monto en el XML, el PDF y la web; cuenta de la empresa en la nueva pantalla Empresa. Probado contra el servicio beta.
+- [x] **Etapa 18: ventas al crédito.** Facturas en cuotas con monto y vencimiento en el XML, el PDF y la web; registro de cobros por cuota y sección Por cobrar en el panel. Probado contra el servicio beta.
 - [ ] **Ideas para seguir:** tipo de cambio (boletas en dólares sin documento y detracciones en dólares), detracciones por venta de bienes, exportaciones e IVAP.
 
 Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.

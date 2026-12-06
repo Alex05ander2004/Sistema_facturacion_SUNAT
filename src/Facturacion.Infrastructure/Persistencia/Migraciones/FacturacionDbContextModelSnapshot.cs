@@ -124,6 +124,13 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                     b.Property<DateTimeOffset?>("FechaRespuestaSunat")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("FormaPago")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("Contado");
+
                     b.Property<string>("HashFirma")
                         .HasColumnType("text");
 
@@ -574,6 +581,40 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .HasForeignKey("ReferenciaId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.OwnsMany("Facturacion.Domain.ComprobanteCuota", "Cuotas", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("integer");
+
+                            NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b1.Property<int>("Id"));
+
+                            b1.Property<int>("ComprobanteId")
+                                .HasColumnType("integer");
+
+                            b1.Property<DateOnly?>("FechaCobro")
+                                .HasColumnType("date");
+
+                            b1.Property<decimal>("Monto")
+                                .HasPrecision(12, 2)
+                                .HasColumnType("numeric(12,2)");
+
+                            b1.Property<int>("Numero")
+                                .HasColumnType("integer");
+
+                            b1.Property<DateOnly>("Vencimiento")
+                                .HasColumnType("date");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ComprobanteId");
+
+                            b1.ToTable("comprobante_cuotas", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ComprobanteId");
+                        });
+
                     b.OwnsMany("Facturacion.Domain.ComprobanteLinea", "Lineas", b1 =>
                         {
                             b1.Property<int>("Id")
@@ -635,6 +676,8 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                             b1.WithOwner()
                                 .HasForeignKey("ComprobanteId");
                         });
+
+                    b.Navigation("Cuotas");
 
                     b.Navigation("Lineas");
                 });

@@ -9,7 +9,9 @@ namespace Facturacion.Api;
 /// <param name="Dia">Lo emitido hoy.</param>
 /// <param name="Mes">Lo emitido desde el primer día del mes.</param>
 /// <param name="UltimosDias">Los últimos <see cref="Panel.DiasDelGrafico"/> días, del más antiguo a hoy, incluidos los días sin ventas.</param>
-public sealed record PanelVentas(DateOnly Hoy, PeriodoVentas Dia, PeriodoVentas Mes, IReadOnlyList<VentaDia> UltimosDias, Atencion Atencion);
+/// <param name="PorCobrar">Cuotas de facturas al crédito que faltan cobrar.</param>
+public sealed record PanelVentas(
+    DateOnly Hoy, PeriodoVentas Dia, PeriodoVentas Mes, IReadOnlyList<VentaDia> UltimosDias, Atencion Atencion, PorCobrar PorCobrar);
 
 /// <param name="Comprobantes">Facturas, boletas y notas emitidas en el periodo.</param>
 /// <param name="PorMoneda">Ventas netas: las notas de crédito restan.</param>
@@ -24,8 +26,20 @@ public sealed record VentaDia(DateOnly Fecha, IReadOnlyList<TotalMoneda> Totales
 /// <param name="PlazoMasProximo">Último día para informar la más antigua de ellas.</param>
 public sealed record Atencion(int Rechazados, int ConError, int Pendientes, int BoletasPorInformar, DateOnly? PlazoMasProximo);
 
+/// <param name="PorMoneda">Lo pendiente y, de eso, lo vencido, por moneda.</param>
+/// <param name="Proximas">Las vencidas y las que vencen en los próximos <see cref="Panel.DiasPorVencer"/> días, la más antigua primero.</param>
+public sealed record PorCobrar(IReadOnlyList<PorCobrarMoneda> PorMoneda, IReadOnlyList<CuotaPorCobrar> Proximas);
+
+public sealed record PorCobrarMoneda(string Moneda, decimal Pendiente, int Cuotas, decimal Vencido, int CuotasVencidas);
+
+public sealed record CuotaPorCobrar(
+    int ComprobanteId, string Numero, string Cliente, int Cuota, int TotalCuotas, string Moneda, decimal Monto, DateOnly Vencimiento);
+
 public static class Panel
 {
+    public const int DiasPorVencer = 30;
+    public const int MaximoProximas = 8;
+
     public const int DiasDelGrafico = 30;
 
     public static void MapPanel(this IEndpointRouteBuilder app)
@@ -51,6 +65,15 @@ public static class Panel
                     .GroupBy(c => new { c.Estado, PorInformar = c.PorResumen && !c.ResumenEnCurso })
                     .Select(g => new { g.Key.Estado, g.Key.PorInformar, Cantidad = g.Count(), MasAntigua = g.Min(c => c.FechaEmision) })
                     .ToListAsync(ct);
+                // SUNAT no se entera de los cobros: lo pendiente sale de las cuotas sin fecha de cobro.
+                var cuotas = await db.Comprobantes.AsNoTracking()
+                    .Where(c => c.FormaPago == FormaPago.Credito
+                                && c.Estado != EstadoSunat.Rechazado && c.Estado != EstadoSunat.Anulado)
+                    .SelectMany(c => c.Cuotas.Where(q => q.FechaCobro == null).Select(q => new CuotaPorCobrar(
+                        c.Id, c.Serie + "-" + c.Correlativo, c.ClienteRazonSocial, q.Numero, c.Cuotas.Count(),
+                        c.Moneda, q.Monto, q.Vencimiento)))
+                    .ToListAsync(ct);
+
                 var porInformar = atencion.Where(a => a.Estado == EstadoSunat.Pendiente && a.PorInformar).ToList();
 
                 return new PanelVentas(
@@ -67,10 +90,18 @@ public static class Panel
                         atencion.Where(a => a.Estado == EstadoSunat.Error).Sum(a => a.Cantidad),
                         atencion.Where(a => a.Estado == EstadoSunat.Pendiente && !a.PorInformar).Sum(a => a.Cantidad),
                         porInformar.Sum(a => a.Cantidad),
-                        porInformar.Count > 0 ? ResumenDiario.FechaLimite(porInformar.Min(a => a.MasAntigua)) : null));
+                        porInformar.Count > 0 ? ResumenDiario.FechaLimite(porInformar.Min(a => a.MasAntigua)) : null),
+                    new PorCobrar(
+                        cuotas.GroupBy(q => q.Moneda).OrderBy(g => g.Key)
+                            .Select(g => new PorCobrarMoneda(g.Key, g.Sum(q => q.Monto), g.Count(),
+                                g.Where(q => q.Vencimiento < hoy).Sum(q => q.Monto), g.Count(q => q.Vencimiento < hoy)))
+                            .ToList(),
+                        cuotas.Where(q => q.Vencimiento <= hoy.AddDays(DiasPorVencer))
+                            .OrderBy(q => q.Vencimiento).ThenBy(q => q.ComprobanteId).ThenBy(q => q.Cuota)
+                            .Take(MaximoProximas).ToList()));
             })
             .WithTags("Panel")
-            .WithSummary("Ventas de hoy y del mes, ventas por día y lo que necesita atención")
+            .WithSummary("Ventas de hoy y del mes, ventas por día, lo que necesita atención y lo que falta cobrar")
             .WithDescription("Ventas netas por moneda, sin rechazados ni dados de baja: las notas de crédito restan. "
                 + "El IGV es el del periodo, sin tipo de cambio: cada moneda por separado.");
     }

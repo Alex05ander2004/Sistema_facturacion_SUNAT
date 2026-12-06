@@ -165,6 +165,9 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Property(x => x.DetraccionPorcentaje).HasPrecision(5, 2);
             e.Property(x => x.DetraccionMonto).HasPrecision(12, 2);
             e.Property(x => x.DetraccionCuenta).HasMaxLength(25);
+            e.Property(x => x.FormaPago).HasConversion<string>().HasMaxLength(10)
+                .HasDefaultValue(FormaPago.Contado).HasSentinel(FormaPago.Contado);
+            e.Ignore(x => x.MontoPendiente);
             e.Property(x => x.SustentoNota).HasMaxLength(Comprobante.LargoMaximoSustento);
             e.Ignore(x => x.PorInformarEnResumen);
             // Para que el envío automático encuentre las boletas por informar en el resumen diario.
@@ -183,6 +186,17 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
                 // Se guarda el código del catálogo 07 (10, 30). La migración marca como gravadas las líneas anteriores.
             });
             e.Navigation(x => x.Lineas).HasField("_lineas");
+
+            e.OwnsMany(x => x.Cuotas, q =>
+            {
+                q.ToTable("comprobante_cuotas");
+                q.WithOwner().HasForeignKey("ComprobanteId");
+                q.HasKey(x => x.Id);
+                q.Property(x => x.Monto).HasPrecision(12, 2);
+                q.Ignore(x => x.Cobrada);
+                q.Ignore(x => x.Identificador);
+            });
+            e.Navigation(x => x.Cuotas).HasField("_cuotas");
         });
 
         b.Entity<ComunicacionBaja>(e =>

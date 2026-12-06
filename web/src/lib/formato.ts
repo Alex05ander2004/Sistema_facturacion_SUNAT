@@ -197,3 +197,25 @@ export const ESTADOS_BAJA: Record<
   Rechazada: { etiqueta: "Rechazada", clase: "text-rechazado" },
   Error: { etiqueta: "No se completó", clase: "text-error" },
 };
+
+/** Días de `desde` a `hasta`, dos fechas "2026-12-05": negativo si `hasta` ya pasó. */
+export const diasEntre = (desde: string, hasta: string) =>
+  Math.round(
+    (Date.parse(hasta.slice(0, 10)) - Date.parse(desde.slice(0, 10))) /
+      86_400_000,
+  );
+
+/** Cómo está una cuota que falta cobrar respecto de hoy: "venció hace 3 días", "vence hoy", "vence en 12 días". */
+export function plazoCuota(vencimiento: string, hoy: string) {
+  const dias = diasEntre(hoy, vencimiento);
+  const plural = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
+  if (dias < 0) return { texto: `Venció hace ${plural(-dias)}`, vencida: true };
+  if (dias === 0) return { texto: "Vence hoy", vencida: false };
+  return { texto: `Vence en ${plural(dias)}`, vencida: false };
+}
+
+/** Suma fechas sin pasar por la zona horaria: "2026-12-05" + 30 = "2027-01-04". */
+export const sumarDias = (fecha: string, dias: number) =>
+  new Date(Date.parse(fecha.slice(0, 10)) + dias * 86_400_000)
+    .toISOString()
+    .slice(0, 10);

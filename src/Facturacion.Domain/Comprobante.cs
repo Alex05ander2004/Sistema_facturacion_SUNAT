@@ -260,11 +260,27 @@ public sealed class Comprobante
     public decimal? DetraccionMonto { get; private set; }
     public string? DetraccionCuenta { get; private set; }
 
+    /// <summary>Solo las facturas indican forma de pago; las demás quedan al contado.</summary>
+    public FormaPago FormaPago { get; private set; } = FormaPago.Contado;
+
+    /// <summary>Más cuotas que estas no tienen sentido en una venta de esta escala.</summary>
+    public const int MaximoCuotas = 24;
+
     /// <summary>Tras estos intentos fallidos el envío automático se detiene y el comprobante pasa a Error.</summary>
     public const int MaximoIntentos = 10;
 
     private readonly List<ComprobanteLinea> _lineas = [];
     public IReadOnlyList<ComprobanteLinea> Lineas => _lineas;
+
+    private readonly List<ComprobanteCuota> _cuotas = [];
+    /// <summary>En una factura al crédito, sus cuotas por número.</summary>
+    public IReadOnlyList<ComprobanteCuota> Cuotas => _cuotas;
+
+    /// <summary>
+    /// Monto neto pendiente de pago: lo que el cliente le paga al vendedor después, es decir el total menos la
+    /// detracción, que deposita en el Banco de la Nación. Las cuotas suman exactamente esto.
+    /// </summary>
+    public decimal MontoPendiente => Total - (DetraccionMonto ?? 0m);
 
     /// <summary>Número completo, por ejemplo F001-123.</summary>
     public string Numero => $"{Serie}-{Correlativo}";
@@ -679,6 +695,71 @@ public sealed class Comprobante
     }
 
     public bool SujetoADetraccion => DetraccionCodigo is not null;
+
+    /// <summary>
+    /// Vende al crédito en cuotas. Va antes de generar el XML y después de la detracción, porque las cuotas suman
+    /// el monto neto pendiente, que ya la descuenta.
+    /// </summary>
+    public void VenderAlCredito(IReadOnlyList<(decimal Monto, DateOnly Vencimiento)> cuotas)
+    {
+        if (XmlFirmado is not null)
+            throw new InvalidOperationException($"{Numero} ya está firmado: la forma de pago se indica antes.");
+        if (Tipo != TipoComprobante.Factura)
+            throw new DomainException("Solo las facturas se venden al crédito en cuotas.");
+        if (cuotas.Count is 0 or > MaximoCuotas)
+            throw new DomainException($"Una venta al crédito lleva de 1 a {MaximoCuotas} cuotas.");
+
+        for (var i = 0; i < cuotas.Count; i++)
+        {
+            var (monto, vencimiento) = cuotas[i];
+            if (monto <= 0 || Montos.Redondear(monto) != monto)
+                throw new DomainException($"La cuota {i + 1} debe ser mayor que cero y tener como máximo dos decimales.");
+            if (vencimiento <= FechaEmision)
+                throw new DomainException($"La cuota {i + 1} debe vencer después de la fecha de emisión.");
+            if (i > 0 && vencimiento <= cuotas[i - 1].Vencimiento)
+                throw new DomainException("Cada cuota debe vencer después de la anterior.");
+        }
+
+        var suma = cuotas.Sum(c => c.Monto);
+        if (suma != MontoPendiente)
+            throw new DomainException(
+                $"Las cuotas suman {Montos.Formato(suma, Moneda)} y deben sumar {Montos.Formato(MontoPendiente, Moneda)}"
+                + (SujetoADetraccion ? ", el total menos la detracción." : ", el total de la factura."));
+
+        FormaPago = FormaPago.Credito;
+        _cuotas.Clear();
+        _cuotas.AddRange(cuotas.Select((c, i) => new ComprobanteCuota(i + 1, c.Monto, c.Vencimiento)));
+    }
+
+    /// <summary>Registra que el cliente pagó una cuota. Solo lleva la cuenta del sistema: SUNAT no se entera.</summary>
+    public void CobrarCuota(int numero, DateOnly fecha)
+    {
+        var cuota = CuotaPorCobrar(numero);
+        if (cuota.Cobrada)
+            throw new DomainException($"La cuota {numero} de {Numero} ya está cobrada.");
+        if (fecha < FechaEmision)
+            throw new DomainException("La fecha de cobro no puede ser anterior a la emisión de la factura.");
+        cuota.Cobrar(fecha);
+    }
+
+    /// <summary>Deshace un cobro registrado por error.</summary>
+    public void AnularCobroCuota(int numero)
+    {
+        var cuota = CuotaPorCobrar(numero);
+        if (!cuota.Cobrada)
+            throw new DomainException($"La cuota {numero} de {Numero} no está cobrada.");
+        cuota.AnularCobro();
+    }
+
+    private ComprobanteCuota CuotaPorCobrar(int numero)
+    {
+        if (FormaPago != FormaPago.Credito)
+            throw new DomainException($"{Numero} es al contado: no tiene cuotas.");
+        if (Estado is EstadoSunat.Rechazado or EstadoSunat.Anulado)
+            throw new DomainException($"{Numero} fue {(Estado == EstadoSunat.Rechazado ? "rechazada" : "dada de baja")}: no hay nada que cobrar.");
+        return _cuotas.SingleOrDefault(c => c.Numero == numero)
+            ?? throw new DomainException($"{Numero} no tiene una cuota {numero}.");
+    }
 
     public void RegistrarFirma(string xmlFirmado, string hash)
     {

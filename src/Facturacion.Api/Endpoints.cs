@@ -66,7 +66,8 @@ public sealed record ComprobanteDetalle(
     decimal TotalGravado, decimal TotalExonerado, decimal TotalInafecto, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
     DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas,
-    bool PorResumen, bool ResumenEnCurso, IReadOnlyList<ResumenVinculado> Resumenes, DetraccionDetalle? Detraccion)
+    bool PorResumen, bool ResumenEnCurso, IReadOnlyList<ResumenVinculado> Resumenes, DetraccionDetalle? Detraccion,
+    FormaPago FormaPago, decimal MontoPendiente, IReadOnlyList<CuotaDetalle> Cuotas)
 {
     /// <summary>Detalle con las notas y las comunicaciones de baja del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
@@ -116,7 +117,9 @@ public sealed record ComprobanteDetalle(
         c.PorResumen, c.ResumenEnCurso, resumenes,
         c is { DetraccionCodigo: { } codigo, DetraccionPorcentaje: { } porcentaje, DetraccionMonto: { } monto, DetraccionCuenta: { } cuenta }
             ? new DetraccionDetalle(codigo, Detracciones.Buscar(codigo)?.Descripcion ?? "", porcentaje, monto, cuenta)
-            : null);
+            : null,
+        c.FormaPago, c.MontoPendiente,
+        c.Cuotas.OrderBy(q => q.Numero).Select(q => new CuotaDetalle(q.Numero, q.Monto, q.Vencimiento, q.FechaCobro)).ToList());
 
     private static (string Nombre, string Codigo, string Descripcion)? Motivo(Comprobante c) => c switch
     {
@@ -160,6 +163,13 @@ public sealed record TotalMoneda(string Moneda, decimal Total);
 public sealed record DetraccionDetalle(string Codigo, string Descripcion, decimal Porcentaje, decimal Monto, string Cuenta);
 
 public sealed record CambioCuentaDetracciones(string? Cuenta);
+
+/// <param name="Numero">1, 2, 3…: en el XML, Cuota001, Cuota002…</param>
+/// <param name="FechaCobro">Cuándo se cobró; null si sigue por cobrar. SUNAT no se entera de los cobros.</param>
+public sealed record CuotaDetalle(int Numero, decimal Monto, DateOnly Vencimiento, DateOnly? FechaCobro);
+
+/// <param name="Fecha">Día en que se cobró; si no se indica, hoy.</param>
+public sealed record CobroCuota(DateOnly? Fecha);
 
 public sealed record NuevoResumen(DateOnly FechaEmision);
 
@@ -332,6 +342,33 @@ public static class Endpoints
                 return Results.File(c.Cdr, "application/zip", $"R-{c.NombreArchivo(ruc)}.zip");
             })
             .WithSummary("Descargar la constancia de recepción (CDR) de SUNAT");
+
+        api.MapPost("/{id:int}/cuotas/{numero:int}/cobro",
+                async (int id, int numero, CobroCuota? cobro, FacturacionDbContext db, IReloj reloj, CancellationToken ct) =>
+            {
+                if (await db.Comprobantes.SingleOrDefaultAsync(c => c.Id == id, ct) is not { } c)
+                    return Results.NotFound();
+                var fecha = cobro?.Fecha ?? reloj.Hoy;
+                if (fecha > reloj.Hoy)
+                    throw new DomainException("La fecha de cobro no puede ser posterior a hoy.");
+                c.CobrarCuota(numero, fecha);
+                await db.SaveChangesAsync(ct);
+                return Results.Ok(await ComprobanteDetalle.CargarAsync(c, db, ct));
+            })
+            .WithSummary("Registrar el cobro de una cuota")
+            .WithDescription("Solo en facturas al crédito que no fueron rechazadas ni dadas de baja. El cobro queda en el "
+                + "sistema para saber qué falta cobrar; SUNAT no lo recibe.");
+
+        api.MapDelete("/{id:int}/cuotas/{numero:int}/cobro", async (int id, int numero, FacturacionDbContext db, CancellationToken ct) =>
+            {
+                if (await db.Comprobantes.SingleOrDefaultAsync(c => c.Id == id, ct) is not { } c)
+                    return Results.NotFound();
+                c.AnularCobroCuota(numero);
+                await db.SaveChangesAsync(ct);
+                return Results.Ok(await ComprobanteDetalle.CargarAsync(c, db, ct));
+            })
+            .WithSummary("Deshacer el cobro de una cuota")
+            .WithDescription("Para un cobro registrado por error: la cuota vuelve a quedar por cobrar.");
 
         api.MapPost("/{id:int}/baja", async (int id, DarDeBajaSolicitud solicitud, DarDeBaja dar, CancellationToken ct) =>
             {

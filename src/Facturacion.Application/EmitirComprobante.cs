@@ -5,8 +5,13 @@ namespace Facturacion.Application;
 
 public sealed record ItemSolicitud(int ProductoId, decimal Cantidad);
 
+public sealed record CuotaSolicitud(decimal Monto, DateOnly Vencimiento);
+
 /// <param name="Detraccion">Código del servicio sujeto a detracción (catálogo 54), solo en facturas de más de S/ 700.</param>
-public sealed record EmitirComprobanteSolicitud(string Serie, int ClienteId, IReadOnlyList<ItemSolicitud> Items, string? Detraccion = null);
+/// <param name="Cuotas">Si trae cuotas, la factura es al crédito; sin ellas, al contado. Suman el total menos la detracción.</param>
+public sealed record EmitirComprobanteSolicitud(
+    string Serie, int ClienteId, IReadOnlyList<ItemSolicitud> Items, string? Detraccion = null,
+    IReadOnlyList<CuotaSolicitud>? Cuotas = null);
 
 /// <summary>
 /// Caso de uso: emitir una factura o boleta.
@@ -44,6 +49,8 @@ public sealed class EmitirComprobante(
         var comprobante = Comprobante.Emitir(serie, cliente, reloj.Hoy, items);
         if (!string.IsNullOrWhiteSpace(solicitud.Detraccion))
             comprobante.SujetarADetraccion(solicitud.Detraccion, emisor.CuentaDetracciones);
+        if (solicitud.Cuotas is { Count: > 0 } cuotas)
+            comprobante.VenderAlCredito(cuotas.Select(c => (c.Monto, c.Vencimiento)).ToList());
         var firmado = firmador.Firmar(generador.Generar(comprobante, emisor));
         comprobante.RegistrarFirma(firmado.Xml, firmado.Hash);
         comprobante.AplicarModoEnvio(emisor.EnvioBoletas);

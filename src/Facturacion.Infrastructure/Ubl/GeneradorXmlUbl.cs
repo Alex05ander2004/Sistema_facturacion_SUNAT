@@ -63,7 +63,7 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             Emisor(emisor),
             Cliente(c),
             c.SujetoADetraccion ? Detraccion(c) : null,
-            c.Tipo == TipoComprobante.Factura ? FormaDePagoContado() : null,
+            c.Tipo == TipoComprobante.Factura ? FormaDePago(c, moneda) : null,
             TotalImpuestosDocumento(c, moneda),
 
             // La nota de débito nombra distinto el mismo bloque de totales.
@@ -158,10 +158,31 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             Monto("Amount", c.DetraccionMonto!.Value, "PEN"));
     }
 
-    private static XElement FormaDePagoContado() =>
-        new(Cac + "PaymentTerms",
+    /// <summary>
+    /// Forma de pago. Al contado basta la palabra. Al crédito va el monto neto pendiente de pago (el total menos la
+    /// detracción) y, después, cada cuota con su monto y su fecha de vencimiento.
+    /// </summary>
+    private static IEnumerable<XElement> FormaDePago(Comprobante c, string moneda)
+    {
+        if (c.FormaPago == FormaPago.Contado)
+        {
+            yield return new XElement(Cac + "PaymentTerms",
+                new XElement(Cbc + "ID", "FormaPago"),
+                new XElement(Cbc + "PaymentMeansID", "Contado"));
+            yield break;
+        }
+
+        yield return new XElement(Cac + "PaymentTerms",
             new XElement(Cbc + "ID", "FormaPago"),
-            new XElement(Cbc + "PaymentMeansID", "Contado"));
+            new XElement(Cbc + "PaymentMeansID", "Credito"),
+            Monto("Amount", c.MontoPendiente, moneda));
+        foreach (var cuota in c.Cuotas.OrderBy(q => q.Numero))
+            yield return new XElement(Cac + "PaymentTerms",
+                new XElement(Cbc + "ID", "FormaPago"),
+                new XElement(Cbc + "PaymentMeansID", cuota.Identificador),
+                Monto("Amount", cuota.Monto, moneda),
+                new XElement(Cbc + "PaymentDueDate", cuota.Vencimiento.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+    }
 
     /// <summary>
     /// Impuestos del documento: un subtotal por tributo presente (IGV, exonerado, inafecto). Si no hay

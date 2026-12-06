@@ -52,6 +52,8 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 col.Item().Element(x => Totales(x, c));
                 if (c.SujetoADetraccion)
                     col.Item().Element(x => Detraccion(x, c));
+                if (c.FormaPago == FormaPago.Credito)
+                    col.Item().Element(x => Cuotas(x, c));
                 col.Item().Element(x => PieConQr(x, c, emisor));
             });
             page.Footer().AlignCenter().Text(t =>
@@ -102,7 +104,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 Campo(col, "Fecha de emisión", c.FechaEmision.ToString("dd/MM/yyyy", Inv));
                 Campo(col, "Moneda", Monedas.Nombre(c.Moneda));
                 if (c.Tipo == TipoComprobante.Factura)
-                    Campo(col, "Forma de pago", "Contado");
+                    Campo(col, "Forma de pago", c.FormaPago == FormaPago.Credito ? "Crédito" : "Contado");
             });
         });
 
@@ -120,6 +122,42 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 Campo(col, "Motivo", $"{debito.Codigo()} - {debito.Descripcion()}");
             if (!string.IsNullOrWhiteSpace(c.SustentoNota))
                 Campo(col, "Sustento", c.SustentoNota);
+        });
+
+    /// <summary>Venta al crédito: monto neto pendiente de pago y cada cuota con su vencimiento.</summary>
+    private static void Cuotas(IContainer x, Comprobante c) =>
+        x.Border(1).BorderColor(ColorBorde).Padding(8).Column(col =>
+        {
+            col.Spacing(4);
+            col.Item().Text(t =>
+            {
+                t.Span("Monto neto pendiente de pago: ").SemiBold();
+                t.Span($"{Monedas.Simbolo(c.Moneda)} {Monto(c.MontoPendiente)}");
+                t.Span(c.Cuotas.Count == 1 ? ", en una cuota" : $", en {c.Cuotas.Count} cuotas");
+            });
+            col.Item().Table(tabla =>
+            {
+                tabla.ColumnsDefinition(d =>
+                {
+                    d.ConstantColumn(60);
+                    d.ConstantColumn(90);
+                    d.ConstantColumn(90);
+                    d.RelativeColumn();
+                });
+                tabla.Header(h =>
+                {
+                    h.Cell().Text("Cuota").SemiBold();
+                    h.Cell().Text("Vencimiento").SemiBold();
+                    h.Cell().AlignRight().Text("Monto").SemiBold();
+                });
+                foreach (var cuota in c.Cuotas.OrderBy(q => q.Numero))
+                {
+                    tabla.Cell().Text(cuota.Numero.ToString(Inv));
+                    tabla.Cell().Text(cuota.Vencimiento.ToString("dd/MM/yyyy", Inv));
+                    tabla.Cell().AlignRight().Text($"{Monedas.Simbolo(c.Moneda)} {Monto(cuota.Monto)}");
+                    tabla.Cell();
+                }
+            });
         });
 
     /// <summary>Leyenda del SPOT y los datos del depósito que hace el cliente en el Banco de la Nación.</summary>

@@ -2,7 +2,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Cargando, Encabezado } from "@/components/ui";
 import { api, type PanelVentas, type PeriodoVentas } from "@/lib/api";
-import { formatoFecha, formatoMonto, type Moneda } from "@/lib/formato";
+import {
+  formatoFecha,
+  formatoMonto,
+  type Moneda,
+  plazoCuota,
+} from "@/lib/formato";
 import { GraficoVentas } from "./grafico-ventas";
 
 export default function Inicio() {
@@ -63,11 +68,7 @@ async function Contenido() {
                 detalle={formatoFecha(panel.hoy)}
                 periodo={panel.dia}
               />
-              <FilaCuadre
-                titulo="Este mes"
-                detalle={mes}
-                periodo={panel.mes}
-              />
+              <FilaCuadre titulo="Este mes" detalle={mes} periodo={panel.mes} />
             </tbody>
           </table>
         </section>
@@ -129,7 +130,10 @@ async function Contenido() {
         </section>
       </div>
 
-      <PorAtender atencion={panel.atencion} />
+      <div className="space-y-6">
+        <PorAtender atencion={panel.atencion} />
+        <PorCobrar porCobrar={panel.porCobrar} hoy={panel.hoy} />
+      </div>
     </div>
   );
 }
@@ -212,7 +216,7 @@ function PorAtender({ atencion }: { atencion: PanelVentas["atencion"] }) {
   ].filter((r) => r.cantidad > 0);
 
   return (
-    <aside className="tarjeta">
+    <section className="tarjeta">
       <h2 className="border-b border-renglon px-4 py-2.5 font-bold text-texto">
         Por atender
       </h2>
@@ -240,6 +244,99 @@ function PorAtender({ atencion }: { atencion: PanelVentas["atencion"] }) {
           ))}
         </ul>
       )}
-    </aside>
+    </section>
+  );
+}
+
+/** Cuotas de facturas al crédito sin cobrar: cuánto falta, cuánto ya venció y qué vence pronto. */
+function PorCobrar({
+  porCobrar,
+  hoy,
+}: {
+  porCobrar: PanelVentas["porCobrar"];
+  hoy: string;
+}) {
+  return (
+    <section className="tarjeta">
+      <h2 className="border-b border-renglon px-4 py-2.5 font-bold text-texto">
+        Por cobrar
+      </h2>
+      {porCobrar.porMoneda.length === 0 ? (
+        <p className="px-4 py-5 text-texto-suave">
+          Ninguna cuota pendiente. Las facturas al crédito aparecen aquí hasta
+          que marques sus cuotas como cobradas.
+        </p>
+      ) : (
+        <>
+          <dl className="space-y-3 px-4 py-3">
+            {porCobrar.porMoneda.map((m) => (
+              <div key={m.moneda}>
+                <dt className="sr-only">Pendiente en {m.moneda}</dt>
+                <dd>
+                  <span className="monto block text-2xl font-bold text-texto">
+                    {formatoMonto(m.pendiente, m.moneda)}
+                  </span>
+                  <span className="block text-[13px] text-texto-suave">
+                    en <span className="monto">{m.cuotas}</span>{" "}
+                    {m.cuotas === 1 ? "cuota" : "cuotas"}
+                    {m.cuotasVencidas > 0 && (
+                      <>
+                        ;{" "}
+                        <span className="font-semibold text-numeradora">
+                          <span className="monto">
+                            {formatoMonto(m.vencido, m.moneda)}
+                          </span>{" "}
+                          {m.cuotasVencidas === 1
+                            ? "ya venció"
+                            : "ya vencieron"}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {porCobrar.proximas.length > 0 && (
+            <ul className="divide-y divide-renglon-suave border-t border-renglon">
+              {porCobrar.proximas.map((q) => {
+                const plazo = plazoCuota(q.vencimiento, hoy);
+                return (
+                  <li key={`${q.comprobanteId}-${q.cuota}`}>
+                    <Link
+                      href={`/comprobantes/${q.comprobanteId}`}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-4 py-3 transition-colors hover:bg-papel/60 focus-visible:outline-2 focus-visible:outline-sello"
+                    >
+                      <span className="truncate font-semibold text-texto">
+                        {q.cliente}
+                      </span>
+                      <span className="monto text-right font-semibold whitespace-nowrap text-texto">
+                        {formatoMonto(q.monto, q.moneda)}
+                      </span>
+                      <span className="text-[13px] text-texto-suave">
+                        <span className="numero text-numeradora">
+                          {q.numero}
+                        </span>
+                        {q.totalCuotas > 1 &&
+                          `, cuota ${q.cuota} de ${q.totalCuotas}`}
+                      </span>
+                      <span
+                        className={`text-right text-[13px] whitespace-nowrap ${
+                          plazo.vencida
+                            ? "font-semibold text-numeradora"
+                            : "text-texto-suave"
+                        }`}
+                      >
+                        {plazo.texto}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
   );
 }

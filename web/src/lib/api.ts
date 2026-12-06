@@ -183,6 +183,21 @@ export interface ComprobanteDetalle {
     monto: number;
     cuenta: string;
   } | null;
+  formaPago: FormaPago;
+  /** Lo que el cliente debe pagar a la empresa: el total menos la detracción. */
+  montoPendiente: number;
+  /** Solo en facturas al crédito, en orden. */
+  cuotas: Cuota[];
+}
+
+export type FormaPago = "Contado" | "Credito";
+
+/** Cuota de una factura al crédito. El cobro solo lo lleva el sistema: SUNAT no se entera. */
+export interface Cuota {
+  numero: number;
+  monto: number;
+  vencimiento: string;
+  fechaCobro: string | null;
 }
 
 /** Servicio sujeto a detracción (Anexo 3 del SPOT, catálogo 54). */
@@ -264,6 +279,28 @@ export interface PanelVentas {
     boletasPorInformar: number;
     plazoMasProximo: string | null;
   };
+  porCobrar: {
+    porMoneda: {
+      moneda: Moneda;
+      pendiente: number;
+      cuotas: number;
+      vencido: number;
+      cuotasVencidas: number;
+    }[];
+    /** Vencidas y por vencer en 30 días, la más antigua primero (hasta 8). */
+    proximas: CuotaPorCobrar[];
+  };
+}
+
+export interface CuotaPorCobrar {
+  comprobanteId: number;
+  numero: string;
+  cliente: string;
+  cuota: number;
+  totalCuotas: number;
+  moneda: Moneda;
+  monto: number;
+  vencimiento: string;
 }
 
 /** Baja de un comprobante: comunicación de baja (RA-AAAAMMDD-N) o resumen diario (RC-AAAAMMDD-N). */
@@ -413,6 +450,8 @@ export const api = {
     items: { productoId: number; cantidad: number }[];
     /** Código del servicio sujeto a detracción. */
     detraccion?: string;
+    /** Al crédito: las cuotas suman el total menos la detracción. Sin cuotas, al contado. */
+    cuotas?: { monto: number; vencimiento: string }[];
   }) =>
     pedir<ComprobanteDetalle>("/api/comprobantes", {
       method: "POST",
@@ -469,6 +508,21 @@ export const api = {
     }),
   procesarBaja: (id: number) =>
     pedir<BajaDetalle>(`/api/bajas/${id}/procesar`, { method: "POST" }),
+  cobrarCuota: (id: number, numero: number) =>
+    pedir<ComprobanteDetalle>(
+      `/api/comprobantes/${id}/cuotas/${numero}/cobro`,
+      {
+        method: "POST",
+        body: "{}",
+      },
+    ),
+  anularCobroCuota: (id: number, numero: number) =>
+    pedir<ComprobanteDetalle>(
+      `/api/comprobantes/${id}/cuotas/${numero}/cobro`,
+      {
+        method: "DELETE",
+      },
+    ),
   detracciones: () => pedir<ServicioDetraccion[]>("/api/detracciones"),
   cambiarCuentaDetracciones: (cuenta: string) =>
     pedir<Emisor>("/api/emisor/cuenta-detracciones", {
