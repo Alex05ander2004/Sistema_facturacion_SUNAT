@@ -83,9 +83,8 @@ public class ComunicacionBajaTests
     }
 
     [Fact]
-    public void Solo_facturas_y_sus_notas_aceptadas_dentro_del_plazo_y_sin_notas_vigentes()
+    public void Solo_comprobantes_aceptados_dentro_del_plazo_y_sin_notas_vigentes()
     {
-        var boleta = Assert.Throws<DomainException>(() => Baja(Aceptado("B001", TipoComprobante.Boleta)));
         var pendiente = Assert.Throws<DomainException>(() => Baja(Comprobante.Emitir(
             Serie.Crear(TipoComprobante.Factura, "F001"),
             Cliente.Crear(TipoDocumentoIdentidad.Ruc, "20000000002", "CLIENTE S.A.C.", null), Emision,
@@ -94,7 +93,6 @@ public class ComunicacionBajaTests
         var sinMotivo = Assert.Throws<DomainException>(() => ComunicacionBaja.Crear(Aceptado(), [], " ", Hoy, 1));
         var largo = Assert.Throws<DomainException>(() => ComunicacionBaja.Crear(Aceptado(), [], new string('x', 101), Hoy, 1));
 
-        Assert.Contains("resumen diario", boleta.Message);
         Assert.Contains("aceptado", pendiente.Message);
         Assert.Contains("venció el 08/12/2026", vencido.Message);
         Assert.Contains("Explica", sinMotivo.Message);
@@ -102,7 +100,7 @@ public class ComunicacionBajaTests
         // El séptimo día todavía está en plazo.
         Assert.Equal(EstadoBaja.Pendiente, Baja(Aceptado(), hoy: Emision.AddDays(7)).Estado);
         Assert.Equal(Emision.AddDays(7), ComunicacionBaja.FechaLimite(Aceptado()));
-        Assert.Null(ComunicacionBaja.FechaLimite(Aceptado("B001", TipoComprobante.Boleta)));
+        Assert.Equal(Emision.AddDays(7), ComunicacionBaja.FechaLimite(Aceptado("B001", TipoComprobante.Boleta)));
 
         // Una nota vigente lo impide; una rechazada no cuenta. La nota de una factura sí se da de baja.
         var f = Aceptado();
@@ -194,9 +192,10 @@ public class ComunicacionBajaTests
     [Fact]
     public void El_xml_es_un_voideddocuments_firmable()
     {
-        var baja = Baja(Aceptado());
+        var f = Aceptado();
+        var baja = Baja(f);
 
-        var xml = new GeneradorXmlBaja().Generar(baja, Emisor);
+        var xml = new GeneradorXmlBaja().Generar(baja, f, Emisor);
         var raiz = XDocument.Parse(xml).Root!;
 
         Assert.Equal(GeneradorXmlBaja.Vd + "VoidedDocuments", raiz.Name);
@@ -214,6 +213,53 @@ public class ComunicacionBajaTests
 
         var firmado = new FirmadorXml(FirmadorXml.CrearCertificadoDePrueba(Emisor.Ruc)).Firmar(xml);
         Assert.Contains("SignatureValue", firmado.Xml);
+    }
+
+    [Fact]
+    public void Una_boleta_o_su_nota_se_da_de_baja_con_un_resumen_diario_en_estado_anulado()
+    {
+        var boleta = Aceptado("B001", TipoComprobante.Boleta);
+        var baja = ComunicacionBaja.Crear(boleta, [], "Venta no realizada", Hoy, 2);
+
+        Assert.Equal(MedioBaja.ResumenDiario, baja.Medio);
+        Assert.Equal("RC-20261205-2", baja.Identificador);
+        Assert.Equal("20000000001-RC-20261205-2", baja.NombreArchivo(Emisor.Ruc));
+        Assert.Equal(MedioBaja.ComunicacionBaja, ComunicacionBaja.MedioPara(Aceptado()));
+
+        var raiz = XDocument.Parse(new GeneradorXmlBaja().Generar(baja, boleta, Emisor)).Root!;
+        Assert.Equal(GeneradorXmlBaja.Sd + "SummaryDocuments", raiz.Name);
+        Assert.Equal("1.1", raiz.Element(Cbc + "CustomizationID")!.Value);
+        Assert.Equal("RC-20261205-2", raiz.Element(Cbc + "ID")!.Value);
+        Assert.Equal("2026-12-01", raiz.Element(Cbc + "ReferenceDate")!.Value);
+        var linea = raiz.Element(Sac + "SummaryDocumentsLine")!;
+        Assert.Equal("03", linea.Element(Cbc + "DocumentTypeCode")!.Value);
+        Assert.Equal("B001-1", linea.Element(Cbc + "ID")!.Value);
+        Assert.Equal("-", linea.Descendants(Cbc + "CustomerAssignedAccountID").Single().Value);
+        Assert.Equal("0", linea.Descendants(Cbc + "AdditionalAccountID").Single().Value);
+        Assert.Equal("3", linea.Descendants(Cbc + "ConditionCode").Single().Value);
+        Assert.Equal("59.00", linea.Element(Sac + "TotalAmount")!.Value);
+        Assert.Equal("50.00", linea.Element(Sac + "BillingPayment")!.Element(Cbc + "PaidAmount")!.Value);
+        Assert.Equal("01", linea.Element(Sac + "BillingPayment")!.Element(Cbc + "InstructionID")!.Value);
+        Assert.Equal("9.00", linea.Element(GeneradorXmlUbl.Cac + "TaxTotal")!.Element(Cbc + "TaxAmount")!.Value);
+        // Sin la tasa, SUNAT rechaza el resumen con el error 2992.
+        Assert.Equal("18.00", linea.Descendants(Cbc + "Percent").Single().Value);
+        Assert.Empty(linea.Elements(GeneradorXmlUbl.Cac + "BillingReference"));
+
+        // La nota de débito de una boleta, con un concepto inafecto, lleva la boleta que modifica.
+        var debito = Comprobante.EmitirNotaDebito(
+            Serie.Crear(TipoComprobante.NotaDebito, "BD01"), Aceptado("B001", TipoComprobante.Boleta),
+            MotivoNotaDebito.InteresesMora, "Mora", Hoy,
+            [("Intereses", 1m, 2.5m, Afectacion.Inafecto)]);
+        debito.RegistrarEnvio(ResultadoEnvio.DesdeCdr("0", "Aceptada", [], [1]), Ahora);
+        var bajaNota = ComunicacionBaja.Crear(debito, [], "Intereses mal calculados", Hoy, 3);
+        var lineaNota = XDocument.Parse(new GeneradorXmlBaja().Generar(bajaNota, debito, Emisor)).Root!
+            .Element(Sac + "SummaryDocumentsLine")!;
+
+        Assert.Equal("08", lineaNota.Element(Cbc + "DocumentTypeCode")!.Value);
+        Assert.Equal("B001-1", lineaNota.Descendants(GeneradorXmlUbl.Cac + "InvoiceDocumentReference").Single().Element(Cbc + "ID")!.Value);
+        var pagos = lineaNota.Elements(Sac + "BillingPayment").ToList();
+        Assert.Equal("03", Assert.Single(pagos).Element(Cbc + "InstructionID")!.Value);
+        Assert.Equal("2.50", pagos[0].Element(Cbc + "PaidAmount")!.Value);
     }
 
     private static string Sobre(string cuerpo) =>

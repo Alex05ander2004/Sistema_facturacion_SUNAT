@@ -16,10 +16,20 @@ public enum EstadoBaja
     Error,
 }
 
+/// <summary>Por dónde se informa la baja a SUNAT, según la serie del comprobante.</summary>
+public enum MedioBaja
+{
+    /// <summary>Comunicación de baja (RA, VoidedDocuments): facturas y sus notas, series F.</summary>
+    ComunicacionBaja,
+    /// <summary>Resumen diario (RC, SummaryDocuments) con estado 3, anulado: boletas y sus notas, series B.</summary>
+    ResumenDiario,
+}
+
 /// <summary>
-/// Comunicación de baja (RA): avisa a SUNAT que una factura, o una nota de una factura, ya aceptada
-/// queda sin efecto. Se envía con sendSummary, que no responde al momento: devuelve un ticket que se
-/// consulta con getStatus hasta obtener el CDR. Cada comunicación da de baja un solo comprobante.
+/// Baja de un comprobante ya aceptado: avisa a SUNAT que queda sin efecto. Una factura o su nota va en
+/// una comunicación de baja (RA); una boleta o su nota, en un resumen diario (RC) con estado 3.
+/// Ambos se envían con sendSummary, que no responde al momento: devuelve un ticket que se consulta
+/// con getStatus hasta obtener el CDR. Cada envío da de baja un solo comprobante.
 /// </summary>
 public sealed class ComunicacionBaja
 {
@@ -30,9 +40,10 @@ public sealed class ComunicacionBaja
     public const int MaximoIntentos = 10;
 
     public int Id { get; private set; }
-    /// <summary>Fecha de generación (IssueDate). Junto con el correlativo forma el identificador RA-AAAAMMDD-N.</summary>
+    public MedioBaja Medio { get; private set; }
+    /// <summary>Fecha de generación (IssueDate). Junto con el correlativo forma el identificador RA-AAAAMMDD-N o RC-AAAAMMDD-N.</summary>
     public DateOnly Fecha { get; private set; }
-    /// <summary>Correlativo del día: la primera comunicación de cada fecha es la 1.</summary>
+    /// <summary>Correlativo del día y del medio: la primera RA y el primer RC de cada fecha son el 1.</summary>
     public int Correlativo { get; private set; }
 
     public int ComprobanteId { get; private set; }
@@ -54,30 +65,28 @@ public sealed class ComunicacionBaja
     public DateTimeOffset? ProximoIntento { get; private set; }
     public DateTimeOffset? FechaRespuesta { get; private set; }
 
-    public string Identificador => $"RA-{Fecha.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{Correlativo}";
+    public string Identificador => $"{Prefijo(Medio)}-{Fecha.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{Correlativo}";
+
+    public static string Prefijo(MedioBaja medio) => medio == MedioBaja.ResumenDiario ? "RC" : "RA";
     public string ComprobanteNumero => $"{ComprobanteSerie}-{ComprobanteCorrelativo}";
     public bool EnCurso => Estado is EstadoBaja.Pendiente or EstadoBaja.EnProceso;
 
     private ComunicacionBaja() { }
 
-    /// <summary>Último día en que el comprobante puede darse de baja, o null si no se da de baja con una RA.</summary>
-    public static DateOnly? FechaLimite(Comprobante c) =>
-        SeDaDeBajaConRa(c) ? c.FechaEmision.AddDays(PlazoDias) : null;
+    /// <summary>
+    /// Último día en que el comprobante puede darse de baja. El plazo es el mismo para la comunicación de baja
+    /// y para el resumen diario: siete días calendario siguientes a la emisión.
+    /// </summary>
+    public static DateOnly FechaLimite(Comprobante c) => c.FechaEmision.AddDays(PlazoDias);
 
-    /// <summary>Facturas y sus notas (serie F). Las boletas y sus notas van en el resumen diario.</summary>
-    private static bool SeDaDeBajaConRa(Comprobante c) =>
-        c.Tipo == TipoComprobante.Factura
-        || ((c.Tipo is TipoComprobante.NotaCredito or TipoComprobante.NotaDebito) && c.Serie[0] == 'F');
+    /// <summary>Las series F (facturas y sus notas) van en una RA; las series B (boletas y sus notas), en un RC.</summary>
+    public static MedioBaja MedioPara(Comprobante c) => c.Serie[0] == 'B' ? MedioBaja.ResumenDiario : MedioBaja.ComunicacionBaja;
 
     /// <param name="notas">Notas emitidas sobre el comprobante (vacío si el comprobante es una nota).</param>
-    /// <param name="correlativo">Siguiente correlativo de comunicaciones de baja del día.</param>
+    /// <param name="correlativo">Siguiente correlativo del día para el medio que le toca (<see cref="MedioPara"/>).</param>
     public static ComunicacionBaja Crear(
         Comprobante comprobante, IReadOnlyCollection<Comprobante> notas, string motivo, DateOnly hoy, int correlativo)
     {
-        if (!SeDaDeBajaConRa(comprobante))
-            throw new DomainException(
-                "Las boletas y sus notas se dan de baja en el resumen diario, que el sistema todavía no envía. "
-                + "Para anular una boleta, emite una nota de crédito.");
         switch (comprobante.Estado)
         {
             case EstadoSunat.Anulado:
@@ -91,7 +100,7 @@ public sealed class ComunicacionBaja
         if (comprobante.BajaEnCurso)
             throw new DomainException($"{comprobante.Numero} ya tiene una comunicación de baja en curso.");
 
-        var limite = comprobante.FechaEmision.AddDays(PlazoDias);
+        var limite = FechaLimite(comprobante);
         if (hoy > limite)
             throw new DomainException(
                 $"El plazo para dar de baja {comprobante.Numero} venció el {limite:dd/MM/yyyy} "
@@ -107,12 +116,16 @@ public sealed class ComunicacionBaja
             throw new DomainException("Explica por qué se da de baja el comprobante.");
         if (motivo.Length > LargoMaximoMotivo)
             throw new DomainException($"El motivo admite hasta {LargoMaximoMotivo} caracteres.");
+        var medio = MedioPara(comprobante);
         if (correlativo is < 1 or > 99999)
-            throw new DomainException("Se alcanzó el máximo de comunicaciones de baja del día.");
+            throw new DomainException(medio == MedioBaja.ResumenDiario
+                ? "Se alcanzó el máximo de resúmenes diarios del día."
+                : "Se alcanzó el máximo de comunicaciones de baja del día.");
 
         comprobante.IniciarBaja();
         return new ComunicacionBaja
         {
+            Medio = medio,
             Fecha = hoy,
             Correlativo = correlativo,
             ComprobanteId = comprobante.Id,
@@ -126,7 +139,7 @@ public sealed class ComunicacionBaja
 
     public void RegistrarFirma(string xmlFirmado) => XmlFirmado = xmlFirmado;
 
-    /// <summary>Nombre de archivo que exige SUNAT: RUC-RA-AAAAMMDD-N.</summary>
+    /// <summary>Nombre de archivo que exige SUNAT: RUC-RA-AAAAMMDD-N o RUC-RC-AAAAMMDD-N.</summary>
     public string NombreArchivo(string rucEmisor) => $"{rucEmisor}-{Identificador}";
 
     /// <summary>

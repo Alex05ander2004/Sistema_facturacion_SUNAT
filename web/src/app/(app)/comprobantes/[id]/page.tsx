@@ -185,7 +185,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
 
           {!esNota && (c.estado === "Aceptado" || c.notas.length > 0) && <Notas c={c} />}
 
-          {c.fechaLimiteBaja && (c.estado === "Aceptado" || c.bajas.length > 0) && <Baja c={c} />}
+          {(c.estado === "Aceptado" || c.bajas.length > 0) && <Baja c={c} />}
 
           <section className="tarjeta space-y-3 p-5">
             <h2 className="font-bold text-texto">Archivos</h2>
@@ -350,18 +350,19 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
 }
 
 /**
- * Comunicación de baja: el historial de las enviadas (una rechazada deja intentar de nuevo) y,
- * si todavía se puede, el acceso para darla de baja. Solo facturas y sus notas.
+ * Baja ante SUNAT: el historial de las enviadas (una rechazada deja intentar de nuevo) y, si todavía
+ * se puede, el acceso para darla de baja. Las facturas van en una comunicación de baja; las boletas,
+ * en un resumen diario.
  */
 function Baja({ c }: { c: ComprobanteDetalle }) {
-  const limite = c.fechaLimiteBaja!;
+  const limite = c.fechaLimiteBaja;
   const vencido = hoyEnLima() > limite;
   const conNotas = c.notas.some((n) => n.estado !== "Rechazado" && n.estado !== "Anulado");
   const nombre = TIPOS_COMPROBANTE[c.tipo].corto.toLowerCase();
 
   return (
     <section className="tarjeta space-y-4 p-5">
-      <h2 className="font-bold text-texto">Comunicación de baja</h2>
+      <h2 className="font-bold text-texto">Baja ante SUNAT</h2>
       {c.bajas.map((b) => (
         <RegistroBaja key={b.id} b={b} />
       ))}
@@ -403,6 +404,9 @@ function RegistroBaja({ b }: { b: BajaDetalle }) {
         </a>
         <span className={`text-sm font-bold ${estado.clase}`}>{estado.etiqueta}</span>
       </div>
+      <p className="text-[13px] text-texto-suave">
+        {b.medio === "ResumenDiario" ? "Resumen diario, con el comprobante anulado" : "Comunicación de baja"}
+      </p>
       <p className="text-texto">{b.motivo}</p>
       {b.descripcion && (
         <p className="rounded-[3px] border border-renglon-suave bg-papel/60 p-2.5 text-sm">

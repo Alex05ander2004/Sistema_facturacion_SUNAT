@@ -38,7 +38,7 @@ export const ESTADOS: Record<Estado, { etiqueta: string; clase: string; ayuda: s
   Anulado: {
     etiqueta: "De baja",
     clase: "border-dashed border-numeradora/60 bg-transparent text-numeradora",
-    ayuda: "SUNAT aceptó su comunicación de baja: ya no tiene valor tributario.",
+    ayuda: "SUNAT aceptó su baja: ya no tiene valor tributario.",
   },
 };
 

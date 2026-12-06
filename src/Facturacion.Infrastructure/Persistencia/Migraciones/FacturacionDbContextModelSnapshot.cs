@@ -244,6 +244,11 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                     b.Property<int>("Intentos")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Medio")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("Motivo")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -268,7 +273,7 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
 
                     b.HasIndex("Estado", "ProximoIntento");
 
-                    b.HasIndex("Fecha", "Correlativo")
+                    b.HasIndex("Medio", "Fecha", "Correlativo")
                         .IsUnique();
 
                     b.ToTable("comunicaciones_baja", (string)null);

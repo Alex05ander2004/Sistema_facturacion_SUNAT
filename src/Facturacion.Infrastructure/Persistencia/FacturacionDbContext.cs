@@ -53,12 +53,12 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
         await Database.ExecuteSqlAsync($"SELECT 1 FROM comprobantes WHERE \"Id\" = {id} FOR UPDATE", ct);
     }
 
-    public async Task BloquearBajasDelDiaAsync(DateOnly fecha, CancellationToken ct = default)
+    public async Task BloquearBajasDelDiaAsync(DateOnly fecha, MedioBaja medio, CancellationToken ct = default)
     {
         if (Database.CurrentTransaction is null)
             throw new InvalidOperationException("El bloqueo de la numeración de bajas solo dura dentro de una transacción.");
         // Bloqueo consultivo de PostgreSQL, propio de esa fecha: se libera solo al terminar la transacción.
-        long clave = ClaveBloqueoBajas + fecha.DayNumber;
+        long clave = ClaveBloqueoBajas + (long)medio * 10_000_000 + fecha.DayNumber;
         await Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({clave})", ct);
     }
 
@@ -158,8 +158,9 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
         b.Entity<ComunicacionBaja>(e =>
         {
             e.ToTable("comunicaciones_baja");
-            // El identificador RA-AAAAMMDD-N no se repite: la base lo garantiza aunque fallara el bloqueo.
-            e.HasIndex(x => new { x.Fecha, x.Correlativo }).IsUnique();
+            // El identificador RA-AAAAMMDD-N (o RC-...) no se repite: la base lo garantiza aunque fallara el bloqueo.
+            e.Property(x => x.Medio).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.Medio, x.Fecha, x.Correlativo }).IsUnique();
             e.HasOne<Comprobante>().WithMany().HasForeignKey(x => x.ComprobanteId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.ComprobanteId);
             e.Property(x => x.ComprobanteTipo);

@@ -32,10 +32,10 @@ public interface IFacturacionDbContext
     Task BloquearComprobanteAsync(int id, CancellationToken ct = default);
 
     /// <summary>
-    /// Bloquea, hasta el fin de la transacción en curso, la numeración de las comunicaciones de baja de esa fecha:
-    /// dos bajas simultáneas nunca toman el mismo correlativo.
+    /// Bloquea, hasta el fin de la transacción en curso, la numeración de las bajas de esa fecha y ese medio
+    /// (RA o RC): dos bajas simultáneas nunca toman el mismo correlativo.
     /// </summary>
-    Task BloquearBajasDelDiaAsync(DateOnly fecha, CancellationToken ct = default);
+    Task BloquearBajasDelDiaAsync(DateOnly fecha, MedioBaja medio, CancellationToken ct = default);
 }
 
 /// <summary>Genera el XML UBL 2.1 del comprobante, todavía sin firmar.</summary>
@@ -52,10 +52,13 @@ public interface IFirmadorXml
     XmlFirmado Firmar(string xml);
 }
 
-/// <summary>Genera el XML VoidedDocuments de una comunicación de baja, todavía sin firmar.</summary>
+/// <summary>
+/// Genera el XML de una baja, todavía sin firmar: VoidedDocuments (RA) para facturas y sus notas,
+/// SummaryDocuments (RC) con estado 3 para boletas y sus notas.
+/// </summary>
 public interface IGeneradorXmlBaja
 {
-    string Generar(ComunicacionBaja baja, Emisor emisor);
+    string Generar(ComunicacionBaja baja, Comprobante comprobante, Emisor emisor);
 }
 
 /// <summary>Arma la representación impresa (PDF) del comprobante, con su código QR.</summary>

@@ -6,7 +6,8 @@ namespace Facturacion.Application;
 public sealed record DarDeBajaSolicitud(string Motivo);
 
 /// <summary>
-/// Caso de uso: comunicar a SUNAT la baja de una factura (o de una nota de una factura) aceptada.
+/// Caso de uso: dar de baja ante SUNAT un comprobante aceptado: una factura o su nota con una comunicación
+/// de baja (RA); una boleta o su nota con un resumen diario (RC) en estado 3.
 /// Crea y firma la comunicación con el comprobante bloqueado, así ninguna nota se emite a la vez,
 /// y luego la envía. SUNAT responde con un ticket; si ya terminó de procesarlo, en la misma llamada
 /// queda la respuesta definitiva. Si no, el envío automático (o una consulta manual) la completa.
@@ -39,13 +40,15 @@ public sealed class DarDeBaja(
         {
             var notas = await db.Comprobantes.Where(n => n.ReferenciaId == comprobanteId).ToListAsync(ct);
             var hoy = reloj.Hoy;
-            await db.BloquearBajasDelDiaAsync(hoy, ct);
-            var ultimo = await db.Bajas.Where(b => b.Fecha == hoy).MaxAsync(b => (int?)b.Correlativo, ct) ?? 0;
+            // RA y RC llevan numeraciones separadas: cada una empieza en 1 cada día.
+            var medio = ComunicacionBaja.MedioPara(comprobante);
+            await db.BloquearBajasDelDiaAsync(hoy, medio, ct);
+            var ultimo = await db.Bajas.Where(b => b.Fecha == hoy && b.Medio == medio).MaxAsync(b => (int?)b.Correlativo, ct) ?? 0;
 
             var baja = ComunicacionBaja.Crear(comprobante, notas, solicitud.Motivo, hoy, ultimo + 1);
 
             var emisor = await db.Emisores.SingleAsync(ct);
-            baja.RegistrarFirma(firmador.Firmar(generador.Generar(baja, emisor)).Xml);
+            baja.RegistrarFirma(firmador.Firmar(generador.Generar(baja, comprobante, emisor)).Xml);
 
             db.Bajas.Add(baja);
             await db.SaveChangesAsync(ct);

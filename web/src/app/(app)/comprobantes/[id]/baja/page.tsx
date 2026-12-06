@@ -25,18 +25,15 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/baja">, 
   });
 
   const limite = c.fechaLimiteBaja;
-  const vencido = limite !== null && hoyEnLima() > limite;
+  const vencido = hoyEnLima() > limite;
+  // Las series B (boletas y sus notas) se anulan en el resumen diario; las F, con una comunicación de baja.
+  const porResumen = c.numero.startsWith("B");
   const notasVigentes = c.notas.filter((n) => n.estado !== "Rechazado" && n.estado !== "Anulado");
   const nombre = TIPOS_COMPROBANTE[c.tipo].corto.toLowerCase();
 
   // Lo que impide la baja, en el orden en que la API lo revisaría.
   const impedimento =
-    limite === null ? (
-      <>
-        Las boletas y sus notas se dan de baja en el resumen diario, que el sistema todavía no envía. Para anular{" "}
-        {c.numero}, emite una nota de crédito de anulación.
-      </>
-    ) : c.estado === "Anulado" ? (
+    c.estado === "Anulado" ? (
       <>{c.numero} ya fue dado de baja.</>
     ) : c.estado !== "Aceptado" ? (
       <>
@@ -95,10 +92,15 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/baja">, 
               emitir. Si la venta sí ocurrió, emite un comprobante nuevo con los datos correctos.
             </p>
             <p>
-              Hay plazo hasta el <span className="font-semibold text-texto">{formatoFecha(limite!)}</span>, siete días
+              Hay plazo hasta el <span className="font-semibold text-texto">{formatoFecha(limite)}</span>, siete días
               calendario desde la emisión. Después solo cabe una nota de crédito.
             </p>
-            <p>SUNAT recibe la comunicación, entrega un ticket y la resuelve en segundos; el sistema consulta el resultado.</p>
+            <p>
+              {porResumen
+                ? "Va a SUNAT en un resumen diario con la boleta marcada como anulada. El motivo queda solo en el sistema: el resumen no lo lleva."
+                : "Va a SUNAT en una comunicación de baja, con el motivo."}{" "}
+              SUNAT la recibe, entrega un ticket y la resuelve en segundos; el sistema consulta el resultado.
+            </p>
           </aside>
         </div>
       )}

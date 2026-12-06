@@ -120,3 +120,12 @@ Authorization: Bearer {{token}}
 ### Consultar el ticket de la comunicación de baja 1 (si quedó EnProceso)
 POST {{api}}/api/bajas/1/procesar
 Authorization: Bearer {{token}}
+
+### Baja de la boleta 4 con un resumen diario (estado 3): misma ruta, el sistema elige RC por la serie B
+POST {{api}}/api/comprobantes/4/baja
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "motivo": "La venta no se realizó"
+}

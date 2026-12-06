@@ -136,17 +136,19 @@ export interface ComprobanteDetalle {
   nota: DatosNota | null;
   /** En facturas y boletas: sus notas de crédito y débito. */
   notas: NotaVinculada[];
-  /** Último día para darlo de baja; null en boletas y sus notas, que no se dan de baja así. */
-  fechaLimiteBaja: string | null;
+  /** Último día para darlo de baja: siete días calendario desde la emisión. */
+  fechaLimiteBaja: string;
   /** Hay una comunicación de baja que SUNAT aún no resuelve. */
   bajaEnCurso: boolean;
   /** Comunicaciones de baja, la más reciente primero. */
   bajas: BajaDetalle[];
 }
 
-/** Comunicación de baja (RA-AAAAMMDD-N) de un comprobante. */
+/** Baja de un comprobante: comunicación de baja (RA-AAAAMMDD-N) o resumen diario (RC-AAAAMMDD-N). */
 export interface BajaDetalle {
   id: number;
+  /** Comunicación de baja (RA) para facturas y sus notas; resumen diario (RC) para boletas y sus notas. */
+  medio: "ComunicacionBaja" | "ResumenDiario";
   identificador: string;
   fecha: string;
   comprobanteId: number;

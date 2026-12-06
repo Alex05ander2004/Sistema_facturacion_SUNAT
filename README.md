@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 10 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito y de débito y comunicación de baja. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 11 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito y de débito, comunicación de baja y resumen diario para anular boletas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -16,7 +16,7 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 - **Representación impresa.** PDF A4 con los datos del emisor y del cliente, el detalle, los totales, el importe en letras, el código QR con los campos que pide SUNAT y el valor resumen (hash de la firma). Indica si SUNAT ya lo aceptó.
 - **Notas de crédito.** Una venta aceptada no se edita: se corrige con una nota de crédito que la anula o devuelve parte de ella, sin acreditar nunca más de lo vendido (ver abajo).
 - **Notas de débito.** Los intereses por mora, un aumento de precio o una penalidad se cobran con una nota de débito sobre el comprobante, sin tocarlo.
-- **Comunicación de baja.** Una factura que no debió emitirse se da de baja ante SUNAT dentro de los 7 días siguientes, sin emitir una nota de crédito.
+- **Bajas.** Un comprobante que no debió emitirse se da de baja ante SUNAT dentro de los 7 días siguientes, sin emitir una nota de crédito: las facturas con una comunicación de baja y las boletas con el resumen diario.
 - **Comprobante inmutable.** Se guarda una copia de los datos del cliente y del producto al momento de emitir: editar un precio después no cambia comprobantes pasados.
 
 ## Arquitectura
@@ -177,16 +177,16 @@ Cobran un concepto que se suma a una factura o boleta **aceptada**: no reemplaza
 - **Serie.** FD01 para facturas y BD01 para boletas; la migración las crea.
 - El XML es un `DebitNote` UBL 2.1: los totales van en `RequestedMonetaryTotal`, las líneas son `DebitNoteLine` con `DebitedQuantity` y lo inafecto suma en un subtotal aparte (tributo 9998, INA). El servicio beta de SUNAT aceptó notas gravadas, inafectas y mixtas, sobre factura y sobre boleta, con código 0.
 
-### Comunicación de baja
+### Bajas: comunicación de baja y resumen diario
 
-Deja sin efecto una factura, o una nota de una factura, ya **aceptada** por SUNAT. Desde la web es el botón **Dar de baja** del detalle; el comprobante queda en estado *De baja* con un sello y su PDF lo indica.
+Deja sin efecto un comprobante ya **aceptado** por SUNAT. Desde la web es el botón **Dar de baja** del detalle; el comprobante queda en estado *De baja* con un sello y su PDF lo indica.
 
-- **Qué se da de baja.** Facturas y sus notas (series F). Las boletas y sus notas se dan de baja en el resumen diario, que el sistema todavía no envía; para ellas queda la nota de crédito.
+- **Por dónde va.** Las facturas y sus notas (series F) van en una comunicación de baja `RA-AAAAMMDD-N` (`VoidedDocuments`), con el motivo. Las boletas y sus notas (series B) van en un resumen diario `RC-AAAAMMDD-N` (`SummaryDocuments` 1.1) con la línea en estado 3, anulado: cliente, importes por tipo de operación (01 gravada, 03 inafecta), IGV con su tasa y, en una nota, la boleta que modifica. El resumen no lleva motivo; queda solo en el sistema. Las boletas se siguen informando una por una con `sendBill`: el resumen diario se usa solo para anularlas.
 - **Plazo.** Hasta 7 días calendario desde la emisión: una factura del 1 de diciembre se da de baja hasta el 8. Pasado el plazo, se anula con una nota de crédito. El sistema cuenta desde la emisión, la lectura más estricta de la norma: conviene confirmar el plazo vigente con el contador.
 - **Notas primero.** Una factura con notas vigentes no se da de baja: primero se da de baja cada nota. Mientras una baja está en curso, el comprobante no admite notas.
-- **Asíncrona.** La comunicación `RA-AAAAMMDD-N` (correlativo por día) se firma y se envía con `sendSummary`. SUNAT responde con un ticket y el sistema lo consulta con `getStatus`: enseguida y, si SUNAT sigue procesando (código 98), en segundo plano con esperas crecientes. Si SUNAT la rechaza o no se completa, el comprobante sigue vigente y se puede intentar de nuevo.
+- **Asíncrona.** RA y RC llevan correlativos separados que empiezan en 1 cada día. Se firman y se envían con `sendSummary`. SUNAT responde con un ticket y el sistema lo consulta con `getStatus`: enseguida y, si SUNAT sigue procesando (código 98), en segundo plano con esperas crecientes. Si SUNAT la rechaza o no se completa, el comprobante sigue vigente y se puede intentar de nuevo.
 - **Concurrencia.** El correlativo del día se toma con un bloqueo de PostgreSQL y un índice único; el comprobante se bloquea al crear y al procesar la baja, así una nota y una baja simultáneas nunca se cruzan.
-- El XML es un `VoidedDocuments` (UBL 2.0, CustomizationID 1.0) con una línea por comprobante. El servicio beta de SUNAT aceptó la baja de una factura y de una nota de débito con código 0, y la web la completó con el ticket resuelto en la primera consulta.
+- Cada envío da de baja un solo comprobante. El servicio beta de SUNAT aceptó con código 0 bajas de facturas y de notas de débito (RA) y de boletas y notas de débito de boletas, gravadas e inafectas (RC). Sin la tasa del IGV en la línea, SUNAT rechaza el resumen con el error 2992.
 
 ## Endpoints
 
@@ -199,9 +199,9 @@ Deja sin efecto una factura, o una nota de una factura, ya **aceptada** por SUNA
 | `GET` | `/api/comprobantes/{id}/pdf` | Representación impresa con código QR (se abre en el navegador) |
 | `POST` | `/api/comprobantes/{id}/notas-credito` | Emite una nota de crédito sobre una factura o boleta aceptada |
 | `POST` | `/api/comprobantes/{id}/notas-debito` | Emite una nota de débito sobre una factura o boleta aceptada |
-| `POST` | `/api/comprobantes/{id}/baja` | Comunica a SUNAT la baja de una factura (o de su nota) aceptada y devuelve el resultado o el ticket |
+| `POST` | `/api/comprobantes/{id}/baja` | Da de baja un comprobante aceptado (RA para facturas, RC para boletas) y devuelve el resultado o el ticket |
 | `POST` | `/api/bajas/{id}/procesar` | Envía la comunicación pendiente o consulta su ticket (`getStatus`) |
-| `GET` | `/api/bajas/{id}`, `/api/bajas/{id}/xml`, `/api/bajas/{id}/cdr` | Detalle, XML firmado y constancia de una comunicación de baja |
+| `GET` | `/api/bajas/{id}`, `/api/bajas/{id}/xml`, `/api/bajas/{id}/cdr` | Detalle, XML firmado y constancia de una baja |
 | `POST` | `/api/comprobantes/{id}/enviar` | Envía a SUNAT ahora, sin esperar al envío automático |
 | `POST` | `/api/comprobantes/{id}/consultar-cdr` | Pregunta a SUNAT por el CDR de una factura (o su nota) en Error (`getStatusCdr`) |
 | `GET` | `/api/comprobantes/{id}/cdr` | Constancia de recepción de SUNAT (`R-RUC-01-F001-1.zip`) |
@@ -257,9 +257,10 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 8: notas de crédito.** Anulación y devolución total o por ítem, con saldo por línea, series FC01 y BC01, XML `CreditNote`, PDF y pantalla para emitirlas desde el comprobante. Probado contra el servicio beta.
 - [x] **Etapa 9: notas de débito.** Intereses por mora, aumento en el valor y penalidades, con conceptos gravados o inafectos, series FD01 y BD01, XML `DebitNote`, PDF y pantalla para emitirlas. Probado contra el servicio beta.
 - [x] **Etapa 10: comunicación de baja.** Baja de facturas y sus notas con `sendSummary` y `getStatus`, correlativo diario, consulta del ticket en segundo plano, sello de baja en la web y en el PDF. Probado contra el servicio beta.
-- [ ] **Ideas para seguir:** resumen diario de boletas (y su baja), descuentos por nota de crédito, otras monedas y operaciones exoneradas o inafectas.
+- [x] **Etapa 11: resumen diario para anular boletas.** Boletas y sus notas se dan de baja con un resumen diario en estado 3, con su propio correlativo diario RC. Probado contra el servicio beta.
+- [ ] **Ideas para seguir:** informar boletas por resumen diario en lugar de una por una, descuentos por nota de crédito, otras monedas y operaciones exoneradas o inafectas.
 
-Alcance actual: ventas internas gravadas con IGV en soles; en notas de débito, conceptos gravados o inafectos. Quedan fuera, por ahora, las ventas exoneradas o inafectas, las exportaciones, el IVAP, los descuentos, las notas de crédito por descuento o ajuste (motivos 03, 04, 05, 08, 09, 10 y 13), el resumen diario y la baja de boletas, y otras monedas.
+Alcance actual: ventas internas gravadas con IGV en soles; en notas de débito, conceptos gravados o inafectos. Quedan fuera, por ahora, las ventas exoneradas o inafectas, las exportaciones, el IVAP, los descuentos, las notas de crédito por descuento o ajuste (motivos 03, 04, 05, 08, 09, 10 y 13), el envío de boletas por resumen diario (estados 1 y 2) y otras monedas.
 
 ## Notas sobre SUNAT
 

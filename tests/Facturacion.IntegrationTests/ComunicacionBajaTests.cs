@@ -126,13 +126,11 @@ public class ComunicacionBajaTests : IAsyncLifetime
     [Fact]
     public async Task Las_reglas_responden_400_sin_enviar_nada()
     {
-        var (boleta, _) = await Aceptado("B001", Semilla.ClientesVarios);
         var (conNota, _) = await Aceptado();
         (await _http.PostAsJsonAsync($"/api/comprobantes/{conNota}/notas-credito",
             new { motivo = "AnulacionOperacion", sustento = "Anulada" })).EnsureSuccessStatusCode();
         var (sinMotivo, _) = await Aceptado();
 
-        Assert.Contains("resumen diario", await Titulo(await DarDeBaja(boleta)));
         Assert.Contains("notas vigentes", await Titulo(await DarDeBaja(conNota)));
         Assert.Contains("Explica", await Titulo(await DarDeBaja(sinMotivo, "  ")));
         Assert.Empty(_api.Sunat.Resumenes);
@@ -140,10 +138,44 @@ public class ComunicacionBajaTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Una_boleta_y_su_nota_se_dan_de_baja_con_resumenes_diarios()
+    {
+        var (boleta, numero) = await Aceptado("B001", Semilla.ClientesVarios);
+        var debito = await _http.PostAsJsonAsync($"/api/comprobantes/{boleta}/notas-debito", new
+        {
+            motivo = "InteresesMora", sustento = "Pago atrasado",
+            conceptos = new[] { new { descripcion = "Intereses", cantidad = 1m, valorUnitario = 2m, afectacion = "Inafecto" } },
+        });
+        var notaId = (await debito.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        (await _http.PostAsync($"/api/comprobantes/{notaId}/enviar", null)).EnsureSuccessStatusCode();
+
+        // Con la nota vigente la boleta no se da de baja; primero va la nota.
+        Assert.Contains("notas vigentes", await Titulo(await DarDeBaja(boleta)));
+        var bajaNota = await (await DarDeBaja(notaId, "Intereses mal calculados")).Content.ReadFromJsonAsync<JsonElement>();
+        var bajaBoleta = await (await DarDeBaja(boleta)).Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal("ResumenDiario", bajaBoleta.GetProperty("medio").GetString());
+        var rc = bajaBoleta.GetProperty("identificador").GetString()!;
+        Assert.Matches(@"^RC-\d{8}-\d+$", rc);
+        Assert.StartsWith("RC-", bajaNota.GetProperty("identificador").GetString());
+        Assert.Equal("Aceptada", bajaBoleta.GetProperty("estado").GetString());
+        Assert.Contains($"20000000001-{rc}", _api.Sunat.Resumenes);
+        Assert.Equal("Anulado", (await Detalle(boleta)).GetProperty("estado").GetString());
+        Assert.Equal("Anulado", (await Detalle(notaId)).GetProperty("estado").GetString());
+
+        var xml = await _http.GetStringAsync($"/api/bajas/{bajaBoleta.GetProperty("id").GetInt32()}/xml");
+        Assert.Contains("<SummaryDocuments", xml);
+        Assert.Contains($"<cbc:ID>{numero}</cbc:ID>", xml);
+        Assert.Contains("<cbc:ConditionCode>3</cbc:ConditionCode>", xml);
+    }
+
+    [Fact]
     public async Task Bajas_simultaneas_toman_correlativos_distintos_del_dia()
     {
+        // Facturas (RA) y boletas (RC) mezcladas: cada medio lleva su propia numeración del día.
         var facturas = new List<int>();
-        for (var i = 0; i < 5; i++) facturas.Add((await Aceptado()).Id);
+        for (var i = 0; i < 6; i++)
+            facturas.Add((i % 2 == 0 ? await Aceptado() : await Aceptado("B001", Semilla.ClientesVarios)).Id);
 
         var respuestas = await Task.WhenAll(facturas.Select(id => DarDeBaja(id)));
 
@@ -153,7 +185,8 @@ public class ComunicacionBajaTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.Created, r.StatusCode);
             identificadores.Add((await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("identificador").GetString()!);
         }
-        Assert.Equal(5, identificadores.Distinct().Count());
+        Assert.Equal(6, identificadores.Distinct().Count());
+        Assert.Equal(3, identificadores.Count(i => i.StartsWith("RC-")));
     }
 
     private static async Task<string> Titulo(HttpResponseMessage r)

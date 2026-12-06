@@ -35,19 +35,19 @@ public sealed record NotaVinculada(
     int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision, string Motivo, string MotivoDescripcion,
     decimal Total, EstadoSunat Estado);
 
-/// <summary>Comunicación de baja (RA) de un comprobante y lo que respondió SUNAT.</summary>
+/// <summary>Baja de un comprobante (comunicación de baja RA o resumen diario RC) y lo que respondió SUNAT.</summary>
 public sealed record BajaDetalle(
-    int Id, string Identificador, DateOnly Fecha, int ComprobanteId, string ComprobanteNumero, string Motivo,
+    int Id, MedioBaja Medio, string Identificador, DateOnly Fecha, int ComprobanteId, string ComprobanteNumero, string Motivo,
     EstadoBaja Estado, string? Ticket, string? Codigo, string? Descripcion, IReadOnlyList<string> Observaciones,
     bool TieneCdr, int Intentos, DateTimeOffset? ProximoIntento, DateTimeOffset? FechaRespuesta)
 {
     public static BajaDetalle Desde(ComunicacionBaja b) => new(
-        b.Id, b.Identificador, b.Fecha, b.ComprobanteId, b.ComprobanteNumero, b.Motivo, b.Estado, b.Ticket,
+        b.Id, b.Medio, b.Identificador, b.Fecha, b.ComprobanteId, b.ComprobanteNumero, b.Motivo, b.Estado, b.Ticket,
         b.CodigoRespuesta, b.DescripcionRespuesta, b.Observaciones?.Split('\n') ?? [], b.Cdr is not null,
         b.Intentos, b.ProximoIntento, b.FechaRespuesta);
 }
 
-/// <param name="FechaLimiteBaja">Último día para darlo de baja con una comunicación de baja; null en boletas y sus notas.</param>
+/// <param name="FechaLimiteBaja">Último día para darlo de baja (comunicación de baja o resumen diario).</param>
 /// <param name="BajaEnCurso">Hay una comunicación de baja que SUNAT aún no resuelve.</param>
 /// <param name="Bajas">Comunicaciones de baja del comprobante, la más reciente primero.</param>
 public sealed record ComprobanteDetalle(
@@ -55,7 +55,7 @@ public sealed record ComprobanteDetalle(
     TipoDocumentoIdentidad ClienteTipoDocumento, string ClienteNumeroDocumento, string ClienteRazonSocial,
     decimal TotalGravado, decimal TotalInafecto, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
-    DateOnly? FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas)
+    DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas)
 {
     /// <summary>Detalle con las notas y las comunicaciones de baja del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
@@ -279,10 +279,11 @@ public static class Endpoints
                 var baja = await dar.EjecutarAsync(id, solicitud, ct);
                 return Results.Created($"/api/bajas/{baja.Id}", BajaDetalle.Desde(baja));
             })
-            .WithSummary("Comunicar a SUNAT la baja de una factura (o de una nota de una factura) aceptada")
-            .WithDescription($"Hasta {ComunicacionBaja.PlazoDias} días calendario desde la emisión y sin notas vigentes. Crea la "
-                + "comunicación RA-AAAAMMDD-N, la firma y la envía (sendSummary). Si SUNAT resuelve el ticket enseguida, la respuesta "
-                + "ya trae el resultado; si no, queda EnProceso y el envío automático lo consulta. Las boletas no se dan de baja aquí.");
+            .WithSummary("Dar de baja ante SUNAT un comprobante aceptado")
+            .WithDescription($"Hasta {ComunicacionBaja.PlazoDias} días calendario desde la emisión y sin notas vigentes. Una factura "
+                + "o su nota va en una comunicación de baja RA-AAAAMMDD-N; una boleta o su nota, en un resumen diario RC-AAAAMMDD-N "
+                + "con estado 3 (anulado). Se firma y se envía (sendSummary). Si SUNAT resuelve el ticket enseguida, la respuesta "
+                + "ya trae el resultado; si no, queda EnProceso y el envío automático lo consulta.");
     }
 
     public static void MapBajas(this IEndpointRouteBuilder app)
