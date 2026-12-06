@@ -12,11 +12,12 @@ public sealed record DescuentoNota(int Orden, decimal Importe);
 /// <summary>
 /// Pedido de nota de crédito. Sin serie, se usa la primera serie de notas con la letra del comprobante
 /// (FC01 para una factura, BC01 para una boleta). Los ítems solo se envían en devolución por ítem;
-/// el importe, en descuento global; los descuentos, en descuento por ítem.
+/// el importe, en descuento global; los descuentos, en descuento por ítem; las cuotas, en el ajuste de montos y
+/// fechas de pago (motivo 13) de una factura al crédito.
 /// </summary>
 public sealed record EmitirNotaCreditoSolicitud(
     MotivoNotaCredito Motivo, string Sustento, string? Serie = null, IReadOnlyList<ItemNota>? Items = null,
-    decimal? Importe = null, IReadOnlyList<DescuentoNota>? Descuentos = null);
+    decimal? Importe = null, IReadOnlyList<DescuentoNota>? Descuentos = null, IReadOnlyList<CuotaSolicitud>? Cuotas = null);
 
 /// <summary>
 /// Caso de uso: emitir una nota de crédito sobre una factura o boleta aceptada.
@@ -41,12 +42,13 @@ public sealed class EmitirNotaCredito(
         await db.BloquearComprobanteAsync(comprobanteId, ct);
         var original = await db.Comprobantes.SingleOrDefaultAsync(c => c.Id == comprobanteId, ct)
             ?? throw new DomainException($"El comprobante {comprobanteId} no existe.");
-        var previas = await db.Comprobantes.Where(n => n.ReferenciaId == comprobanteId).ToListAsync(ct);
+        var previas = await db.Comprobantes.Where(n => n.ReferenciaId == comprobanteId).OrderBy(n => n.Id).ToListAsync(ct);
 
         var items = (solicitud.Items ?? []).Select(i => (i.Orden, i.Cantidad)).ToList();
         var nota = Comprobante.EmitirNotaCredito(
             serie, original, previas, solicitud.Motivo, solicitud.Sustento, reloj.Hoy, items,
-            solicitud.Importe, solicitud.Descuentos?.Select(d => (d.Orden, d.Importe)).ToList());
+            solicitud.Importe, solicitud.Descuentos?.Select(d => (d.Orden, d.Importe)).ToList(),
+            solicitud.Cuotas?.Select(c => (c.Monto, c.Vencimiento)).ToList());
 
         var emisor = await db.Emisores.SingleAsync(ct);
         var firmado = firmador.Firmar(generador.Generar(nota, emisor));

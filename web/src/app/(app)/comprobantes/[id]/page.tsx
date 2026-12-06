@@ -431,43 +431,66 @@ function Detraccion({
 }
 
 /**
- * Factura al crédito: las cuotas que van en el XML y, por cada una, si ya se cobró. Los cobros solo los lleva
- * el sistema; en una factura rechazada o dada de baja no hay nada que cobrar.
+ * Factura al crédito: su cronograma vigente y, por cuota, si ya se cobró. Las cuotas son de la factura o del
+ * último ajuste (nota motivo 13); las notas de crédito rebajan lo que falta cobrar desde la última cuota. En un
+ * ajuste, las cuotas que informa. Los cobros solo los lleva el sistema.
  */
 function Cuotas({ c }: { c: ComprobanteDetalle }) {
   const hoy = hoyEnLima();
+  const esAjuste = c.tipo === "NotaCredito";
   const sinCobro = c.estado === "Rechazado" || c.estado === "Anulado";
-  const porCobrar = redondear(
-    c.cuotas.filter((q) => !q.fechaCobro).reduce((s, q) => s + q.monto, 0),
-  );
+  const conAcciones = !esAjuste && !sinCobro;
+  const documentos = new Set(c.cuotas.map((q) => q.comprobanteId));
+  // La primera cuota que rige es la primera del último documento: la factura o su ajuste.
+  const vigente = c.cuotas.at(-1)?.comprobanteId;
+  const cuotasVigentes = c.cuotas.filter(
+    (q) => q.comprobanteId === vigente,
+  ).length;
 
   return (
     <section className="tarjeta overflow-x-auto">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-renglon px-4 py-3">
         <div>
           <h2 className="font-bold text-texto">
-            Al crédito en {c.cuotas.length}{" "}
-            {c.cuotas.length === 1 ? "cuota" : "cuotas"}
+            {esAjuste ? "Nuevo cronograma" : "Al crédito"} en{" "}
+            {esAjuste ? c.cuotas.length : cuotasVigentes}{" "}
+            {(esAjuste ? c.cuotas.length : cuotasVigentes) === 1
+              ? "cuota"
+              : "cuotas"}
           </h2>
           <p className="text-sm text-texto-suave">
-            {sinCobro
-              ? `La factura fue ${c.estado === "Rechazado" ? "rechazada" : "dada de baja"}: no hay nada que cobrar.`
-              : c.detraccion
-                ? "Las cuotas suman el total menos la detracción, que el cliente deposita aparte."
-                : "Marca cada cuota cuando el cliente la pague; SUNAT no recibe los cobros."}
+            {esAjuste
+              ? `Reemplaza las cuotas sin cobrar de ${c.nota?.referenciaNumero ?? "la factura"}. Los cobros se registran desde la factura.`
+              : sinCobro
+                ? `La factura fue ${c.estado === "Rechazado" ? "rechazada" : "dada de baja"}: no hay nada que cobrar.`
+                : vigente !== undefined && vigente !== c.id
+                  ? `Rigen las cuotas de la nota ${c.cuotas.at(-1)?.documento}, que reemplazó a las anteriores; las cobradas antes quedan como historia.`
+                  : c.detraccion
+                    ? "Las cuotas suman el total menos la detracción, que el cliente deposita aparte."
+                    : "Marca cada cuota cuando el cliente la pague; SUNAT no recibe los cobros."}
           </p>
         </div>
-        {!sinCobro && (
-          <p className="text-sm text-texto-suave">
-            Falta cobrar{" "}
-            <span className="monto text-lg font-bold text-texto">
-              {formatoMonto(porCobrar, c.moneda)}
-            </span>{" "}
-            de{" "}
-            <span className="monto">
-              {formatoMonto(c.montoPendiente, c.moneda)}
-            </span>
-          </p>
+        {conAcciones && (
+          <div className="text-right text-sm text-texto-suave">
+            <p>
+              Falta cobrar{" "}
+              <span className="monto text-lg font-bold text-texto">
+                {formatoMonto(c.porCobrar, c.moneda)}
+              </span>{" "}
+              de{" "}
+              <span className="monto">
+                {formatoMonto(c.montoPendiente, c.moneda)}
+              </span>
+            </p>
+            {c.estado === "Aceptado" && c.porCobrar > 0 && (
+              <Link
+                href={`/comprobantes/${c.id}/nota?motivo=AjusteCuotas`}
+                className="enlace"
+              >
+                Cambiar cuotas o fechas
+              </Link>
+            )}
+          </div>
         )}
       </div>
       <table className="libro">
@@ -477,7 +500,7 @@ function Cuotas({ c }: { c: ComprobanteDetalle }) {
             <th>Vence</th>
             <th className="text-right">Monto</th>
             <th>Cobro</th>
-            {!sinCobro && (
+            {conAcciones && (
               <th>
                 <span className="sr-only">Acción</span>
               </th>
@@ -487,43 +510,81 @@ function Cuotas({ c }: { c: ComprobanteDetalle }) {
         <tbody>
           {c.cuotas.map((q) => {
             const plazo = plazoCuota(q.vencimiento, hoy);
+            const rige = q.comprobanteId === vigente;
+            const cubierta = !q.fechaCobro && q.porCobrar < q.monto;
             return (
-              <tr key={q.numero}>
-                <td className="numero text-texto-suave">
-                  {String(q.numero).padStart(3, "0")}
+              <tr key={`${q.comprobanteId}-${q.numero}`}>
+                <td className="whitespace-nowrap">
+                  <span className="numero text-texto-suave">
+                    {String(q.numero).padStart(3, "0")}
+                  </span>
+                  {(documentos.size > 1 || vigente !== c.id) && !esAjuste && (
+                    <span className="numero block text-[13px] text-numeradora">
+                      {q.documento}
+                    </span>
+                  )}
                 </td>
                 <td className="monto whitespace-nowrap">
                   {formatoFecha(q.vencimiento)}
                 </td>
-                <td className="monto text-right font-semibold whitespace-nowrap">
-                  {formatoMonto(q.monto, c.moneda)}
+                <td className="monto text-right whitespace-nowrap">
+                  <span
+                    className={
+                      cubierta
+                        ? "text-texto-suave line-through"
+                        : "font-semibold"
+                    }
+                  >
+                    {formatoMonto(q.monto, c.moneda)}
+                  </span>
+                  {cubierta && q.porCobrar > 0 && (
+                    <span className="block font-semibold">
+                      {formatoMonto(q.porCobrar, c.moneda)}
+                    </span>
+                  )}
                 </td>
                 <td className="text-sm">
                   {q.fechaCobro ? (
                     <span className="font-semibold text-aceptado">
                       Cobrada el {formatoFecha(q.fechaCobro)}
                     </span>
-                  ) : sinCobro ? (
-                    <span className="text-texto-suave">Sin efecto</span>
-                  ) : (
-                    <span
-                      className={
-                        plazo.vencida
-                          ? "font-semibold text-numeradora"
-                          : "text-texto-suave"
-                      }
-                    >
-                      {plazo.texto}
+                  ) : sinCobro || esAjuste ? (
+                    <span className="text-texto-suave">
+                      {sinCobro ? "Sin efecto" : "Por cobrar"}
                     </span>
+                  ) : q.porCobrar === 0 ? (
+                    <span className="text-texto-suave">
+                      Sin saldo: la cubrió una nota de crédito
+                    </span>
+                  ) : (
+                    <>
+                      <span
+                        className={
+                          plazo.vencida
+                            ? "font-semibold text-numeradora"
+                            : "text-texto-suave"
+                        }
+                      >
+                        {plazo.texto}
+                      </span>
+                      {cubierta && (
+                        <span className="block text-[13px] text-texto-suave">
+                          Una nota de crédito rebajó{" "}
+                          {formatoMonto(q.monto - q.porCobrar, c.moneda)}
+                        </span>
+                      )}
+                    </>
                   )}
                 </td>
-                {!sinCobro && (
+                {conAcciones && (
                   <td className="w-40">
-                    <BotonCobro
-                      id={c.id}
-                      numero={q.numero}
-                      cobrada={q.fechaCobro !== null}
-                    />
+                    {rige && (q.fechaCobro || q.porCobrar > 0) && (
+                      <BotonCobro
+                        id={q.comprobanteId}
+                        numero={q.numero}
+                        cobrada={q.fechaCobro !== null}
+                      />
+                    )}
                   </td>
                 )}
               </tr>

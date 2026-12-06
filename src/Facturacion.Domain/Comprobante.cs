@@ -280,7 +280,10 @@ public sealed class Comprobante
     /// Monto neto pendiente de pago: lo que el cliente le paga al vendedor después, es decir el total menos la
     /// detracción, que deposita en el Banco de la Nación. Las cuotas suman exactamente esto.
     /// </summary>
-    public decimal MontoPendiente => Total - (DetraccionMonto ?? 0m);
+    /// <remarks>En una nota de ajuste de cuotas (motivo 13), lo que suman sus cuotas: la nota no lleva importes.</remarks>
+    public decimal MontoPendiente => MotivoNota == MotivoNotaCredito.AjusteCuotas
+        ? _cuotas.Sum(q => q.Monto)
+        : Total - (DetraccionMonto ?? 0m);
 
     /// <summary>Número completo, por ejemplo F001-123.</summary>
     public string Numero => $"{Serie}-{Correlativo}";
@@ -364,7 +367,8 @@ public sealed class Comprobante
         DateOnly fechaEmision,
         IReadOnlyCollection<(int Orden, decimal Cantidad)> items,
         decimal? descuentoGlobal = null,
-        IReadOnlyCollection<(int Orden, decimal Importe)>? descuentos = null)
+        IReadOnlyCollection<(int Orden, decimal Importe)>? descuentos = null,
+        IReadOnlyList<(decimal Monto, DateOnly Vencimiento)>? cuotas = null)
     {
         ValidarNota(serie, original, TipoComprobante.NotaCredito, fechaEmision);
         if (!Enum.IsDefined(motivo))
@@ -408,6 +412,24 @@ public sealed class Comprobante
             throw new DomainException("Solo el descuento global lleva un importe para todo el comprobante.");
         if (motivo != MotivoNotaCredito.DescuentoPorItem && descuentos is { Count: > 0 })
             throw new DomainException("Solo el descuento por ítem lleva importes por línea.");
+        if (motivo != MotivoNotaCredito.AjusteCuotas && cuotas is { Count: > 0 })
+            throw new DomainException("Solo el ajuste de montos y fechas de pago lleva cuotas.");
+
+        if (motivo == MotivoNotaCredito.AjusteCuotas)
+        {
+            // No acredita nada: cambia el cronograma de lo que falta cobrar. Va con importes en cero.
+            if (original.Tipo != TipoComprobante.Factura || original.FormaPago != FormaPago.Credito)
+                throw new DomainException($"El ajuste de montos y fechas de pago solo aplica a facturas al crédito; {original.Numero} es al contado.");
+            var porCobrar = Cobranza.PorCobrar(original, notasPrevias);
+            if (porCobrar <= 0)
+                throw new DomainException($"De {original.Numero} ya no queda nada por cobrar: no hay cuotas que ajustar.");
+            nota._lineas.Add(ComprobanteLinea.Descuento(
+                1, $"Ajuste de montos y fechas de pago de {original.Numero}", 0m, original.Lineas[0].Afectacion, null));
+            nota.SumarTotales();
+            nota.FijarCuotas(cuotas ?? [], porCobrar, $", lo que falta cobrar de {original.Numero}.");
+            nota.Correlativo = serie.SiguienteCorrelativo();
+            return nota;
+        }
 
         if (motivo == MotivoNotaCredito.DescuentoGlobal)
         {
@@ -447,9 +469,10 @@ public sealed class Comprobante
         }
         else if (motivo.EsTotal())
         {
-            if (vigentes.Count > 0)
+            var acreditan = vigentes.Where(n => n.MotivoNota != MotivoNotaCredito.AjusteCuotas).ToList();
+            if (acreditan.Count > 0)
                 throw new DomainException(
-                    $"{original.Numero} ya tiene notas de crédito ({string.Join(", ", vigentes.Select(n => n.Numero))}). "
+                    $"{original.Numero} ya tiene notas de crédito ({string.Join(", ", acreditan.Select(n => n.Numero))}). "
                     + "Usa devolución por ítem para acreditar lo que falta.");
             foreach (var linea in original.Lineas)
                 nota._lineas.Add(ComprobanteLinea.Acreditar(linea.Orden, linea, linea.Cantidad, default));
@@ -706,6 +729,13 @@ public sealed class Comprobante
             throw new InvalidOperationException($"{Numero} ya está firmado: la forma de pago se indica antes.");
         if (Tipo != TipoComprobante.Factura)
             throw new DomainException("Solo las facturas se venden al crédito en cuotas.");
+        FijarCuotas(cuotas, MontoPendiente,
+            SujetoADetraccion ? ", el total menos la detracción." : ", el total de la factura.");
+    }
+
+    /// <summary>Valida y guarda las cuotas: montos con dos decimales, vencimientos crecientes y una suma exacta.</summary>
+    private void FijarCuotas(IReadOnlyList<(decimal Monto, DateOnly Vencimiento)> cuotas, decimal esperado, string queEs)
+    {
         if (cuotas.Count is 0 or > MaximoCuotas)
             throw new DomainException($"Una venta al crédito lleva de 1 a {MaximoCuotas} cuotas.");
 
@@ -721,10 +751,9 @@ public sealed class Comprobante
         }
 
         var suma = cuotas.Sum(c => c.Monto);
-        if (suma != MontoPendiente)
+        if (suma != esperado)
             throw new DomainException(
-                $"Las cuotas suman {Montos.Formato(suma, Moneda)} y deben sumar {Montos.Formato(MontoPendiente, Moneda)}"
-                + (SujetoADetraccion ? ", el total menos la detracción." : ", el total de la factura."));
+                $"Las cuotas suman {Montos.Formato(suma, Moneda)} y deben sumar {Montos.Formato(esperado, Moneda)}{queEs}");
 
         FormaPago = FormaPago.Credito;
         _cuotas.Clear();

@@ -103,7 +103,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 col.Spacing(2);
                 Campo(col, "Fecha de emisión", c.FechaEmision.ToString("dd/MM/yyyy", Inv));
                 Campo(col, "Moneda", Monedas.Nombre(c.Moneda));
-                if (c.Tipo == TipoComprobante.Factura)
+                if (c.Tipo == TipoComprobante.Factura || c.FormaPago == FormaPago.Credito)
                     Campo(col, "Forma de pago", c.FormaPago == FormaPago.Credito ? "Crédito" : "Contado");
             });
         });
@@ -131,7 +131,10 @@ public sealed class GeneradorPdf : IGeneradorPdf
             col.Spacing(4);
             col.Item().Text(t =>
             {
-                t.Span("Monto neto pendiente de pago: ").SemiBold();
+                // En una nota de ajuste (motivo 13), el monto y las cuotas reemplazan a los de la factura.
+                t.Span(c.MotivoNota == MotivoNotaCredito.AjusteCuotas
+                    ? "Nuevo monto neto pendiente de pago: "
+                    : "Monto neto pendiente de pago: ").SemiBold();
                 t.Span($"{Monedas.Simbolo(c.Moneda)} {Monto(c.MontoPendiente)}");
                 t.Span(c.Cuotas.Count == 1 ? ", en una cuota" : $", en {c.Cuotas.Count} cuotas");
             });

@@ -3,9 +3,21 @@
 import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 import { emitirNotaCredito } from "@/app/acciones";
+import { EditorCuotas, useCuotas } from "@/components/editor-cuotas";
 import { Aviso } from "@/components/ui";
 import type { Afectacion, ComprobanteDetalle, MotivoNota, Serie } from "@/lib/api";
-import { formatoCredito, formatoMonto, MONEDAS, montosLinea, MOTIVOS_NOTA, redondear, TASA_IGV, UNIDADES } from "@/lib/formato";
+import {
+  formatoCredito,
+  formatoFecha,
+  formatoMonto,
+  hoyEnLima,
+  MONEDAS,
+  montosLinea,
+  MOTIVOS_NOTA,
+  redondear,
+  TASA_IGV,
+  UNIDADES,
+} from "@/lib/formato";
 
 /** Igual que el backend (Comprobante.LargoMaximoSustento). */
 const LARGO_SUSTENTO = 250;
@@ -25,31 +37,54 @@ const partirImporte = (importe: number, afectacion: Afectacion) => {
   return { valorVenta, igv: redondear(importe - valorVenta) };
 };
 
-const PLACEHOLDER_SUSTENTO: Record<"devolucion" | "descuento", string> = {
+const PLACEHOLDER_SUSTENTO: Record<"devolucion" | "descuento" | "ajuste", string> = {
   devolucion: "Por ejemplo: el cliente devolvió un café por llegar frío.",
   descuento: "Por ejemplo: descuento por pronto pago acordado con el cliente.",
+  ajuste: "Por ejemplo: el cliente pidió pagar lo que falta en tres cuotas desde febrero.",
 };
 
 export function FormularioNota({
   comprobante: c,
   serie,
   porResumen,
+  motivoInicial,
 }: {
   comprobante: ComprobanteDetalle;
   serie: Serie;
   /** La nota va en el resumen diario: no se envía al emitir. */
   porResumen: boolean;
+  /** El que viene elegido, si se puede usar: el detalle de una factura al crédito enlaza al ajuste de cuotas. */
+  motivoInicial?: MotivoNota;
 }) {
   const idBase = useId();
-  // Solo las notas de crédito vigentes restan; una de débito no cambia lo vendido.
-  const vigentes = c.notas.filter((n) => n.tipo === "NotaCredito" && n.estado !== "Rechazado" && n.estado !== "Anulado");
+  // Solo las notas de crédito vigentes restan; una de débito no cambia lo vendido, y un ajuste de cuotas tampoco.
+  const vigentes = c.notas.filter(
+    (n) =>
+      n.tipo === "NotaCredito" && n.motivo !== "AjusteCuotas" && n.estado !== "Rechazado" && n.estado !== "Anulado",
+  );
   const tieneNotas = vigentes.length > 0;
   const saldo = redondear(c.total - vigentes.reduce((s, n) => s + n.total, 0));
+  // El ajuste de cuotas solo cabe en una factura al crédito a la que aún le falta cobrar algo.
+  const admiteAjuste = c.formaPago === "Credito" && c.porCobrar > 0;
   const motivos = (Object.keys(MOTIVOS_NOTA) as MotivoNota[]).filter(
-    (m) => !MOTIVOS_NOTA[m].soloFactura || c.tipo === "Factura",
+    (m) => (!MOTIVOS_NOTA[m].soloFactura || c.tipo === "Factura") && (m !== "AjusteCuotas" || admiteAjuste),
   );
 
-  const [motivo, setMotivo] = useState<MotivoNota>(tieneNotas ? "DevolucionPorItem" : "AnulacionOperacion");
+  const [motivo, setMotivo] = useState<MotivoNota>(
+    motivoInicial && motivos.includes(motivoInicial)
+      ? motivoInicial
+      : tieneNotas
+        ? "DevolucionPorItem"
+        : "AnulacionOperacion",
+  );
+  const hoy = useMemo(() => hoyEnLima(), []);
+  // El nuevo cronograma parte del vigente: lo que falta cobrar de cada cuota, con su vencimiento.
+  const pendientes = c.cuotas.filter((q) => q.porCobrar > 0);
+  const cuotas = useCuotas(
+    c.porCobrar,
+    hoy,
+    pendientes.map((q) => ({ monto: q.porCobrar, vencimiento: q.vencimiento })),
+  );
   // Lo que se escribe por línea, como texto: cantidad a devolver o importe a descontar. Vacío: esa línea no va.
   const [cantidades, setCantidades] = useState<Record<number, string>>({});
   const [importes, setImportes] = useState<Record<number, string>>({});
@@ -59,6 +94,7 @@ export function FormularioNota({
   const [error, setError] = useState<string>();
   const [emitiendo, iniciar] = useTransition();
 
+  const ajuste = motivo === "AjusteCuotas";
   const porItem = motivo === "DevolucionPorItem";
   const descuentoItem = motivo === "DescuentoPorItem";
   const descuentoGlobal = motivo === "DescuentoGlobal";
@@ -76,7 +112,7 @@ export function FormularioNota({
         const importe = numero(importes[l.orden] ?? "") || 0;
         return { linea: l, disponible, queda, cantidad: 0, importe, ...partirImporte(importe, l.afectacion) };
       }
-      if (descuentoGlobal) return { linea: l, disponible, queda, cantidad: 0, importe: 0, valorVenta: 0, igv: 0 };
+      if (descuentoGlobal || ajuste) return { linea: l, disponible, queda, cantidad: 0, importe: 0, valorVenta: 0, igv: 0 };
       const cantidad = porItem ? numero(cantidades[l.orden] ?? "") || 0 : l.cantidad;
       // Igual que el backend: lo último que queda de una línea se acredita por diferencia, al céntimo.
       const cierra = cantidad > 0 && cantidad === disponible;
@@ -86,7 +122,9 @@ export function FormularioNota({
       return { linea: l, disponible, queda, cantidad, importe: redondear(valorVenta + igv), valorVenta, igv };
     });
 
-    const partes = descuentoGlobal
+    const partes = ajuste
+      ? []
+      : descuentoGlobal
       ? [{ afectacion: afectacionGlobal, ...partirImporte(numero(importeGlobal) || 0, afectacionGlobal) }]
       : filas.map((f) => ({ afectacion: f.linea.afectacion, valorVenta: f.valorVenta, igv: f.igv }));
     const suma = (a: Afectacion) =>
@@ -96,9 +134,13 @@ export function FormularioNota({
     const inafecto = suma("Inafecto");
     const igv = redondear(partes.reduce((s, p) => s + p.igv, 0));
     return { filas, gravado, exonerado, inafecto, igv, total: redondear(gravado + exonerado + inafecto + igv) };
-  }, [c.lineas, cantidades, importes, importeGlobal, porItem, descuentoItem, descuentoGlobal, afectacionGlobal]);
+  }, [c.lineas, cantidades, importes, importeGlobal, porItem, descuentoItem, descuentoGlobal, afectacionGlobal, ajuste]);
 
   const validar = (): string | undefined => {
+    if (ajuste) {
+      const problema = cuotas.problema(c.moneda);
+      if (problema) return problema;
+    }
     if (MOTIVOS_NOTA[motivo].total && tieneNotas)
       return "Este comprobante ya tiene notas: solo cabe devolver por ítem lo que falta o descontar.";
     if (porItem) {
@@ -151,6 +193,7 @@ export function FormularioNota({
         descuentos: calculo.filas
           .filter((f) => descuentoItem && f.importe > 0)
           .map((f) => ({ orden: f.linea.orden, importe: f.importe })),
+        cuotas: ajuste ? cuotas.paraEnviar() : undefined,
         enviarAhora: enviarAhora && !porResumen,
       });
       if (r?.error) setError(r.error);
@@ -219,7 +262,30 @@ export function FormularioNota({
           )}
         </fieldset>
 
-        {descuentoGlobal ? (
+        {ajuste ? (
+          <section className="tarjeta">
+            <div className="px-5 py-3">
+              <h2 className="font-bold text-texto">Nuevo cronograma de pago</h2>
+              <p className="text-sm text-texto-suave">
+                Reemplaza las cuotas sin cobrar de {c.numero}. Las cuotas suman lo que falta cobrar:{" "}
+                <span className="monto font-semibold text-texto">{formatoMonto(c.porCobrar, c.moneda)}</span>
+                {pendientes.length > 0 && (
+                  <>
+                    , hoy en {pendientes.length} {pendientes.length === 1 ? "cuota" : "cuotas"}, la última al{" "}
+                    <span className="monto">{formatoFecha(pendientes[pendientes.length - 1].vencimiento)}</span>
+                  </>
+                )}
+                .
+              </p>
+            </div>
+            <EditorCuotas
+              cuotas={cuotas}
+              moneda={c.moneda}
+              queEs=", lo que falta cobrar"
+              alRepartir={() => setError(undefined)}
+            />
+          </section>
+        ) : descuentoGlobal ? (
           <section className="tarjeta p-5">
             <h2 className="font-bold text-texto">
               <label htmlFor={`${idBase}-global`}>{titulo}</label>
@@ -383,7 +449,7 @@ export function FormularioNota({
             id={`${idBase}-sustento`}
             className="campo min-h-24"
             maxLength={LARGO_SUSTENTO}
-            placeholder={PLACEHOLDER_SUSTENTO[esDescuento ? "descuento" : "devolucion"]}
+            placeholder={PLACEHOLDER_SUSTENTO[ajuste ? "ajuste" : esDescuento ? "descuento" : "devolucion"]}
             value={sustento}
             onChange={(e) => setSustento(e.target.value)}
           />
@@ -402,7 +468,12 @@ export function FormularioNota({
               </span>
             </p>
           </div>
-          <dl className="monto space-y-1.5 text-sm">
+          {ajuste && (
+            <p className="text-sm text-texto-suave">
+              No acredita importes: la nota va en cero y solo cambia las cuotas de lo que falta cobrar.
+            </p>
+          )}
+          <dl className={`monto space-y-1.5 text-sm ${ajuste ? "hidden" : ""}`}>
             <div className="flex justify-between text-texto-suave">
               <dt>Op. gravada</dt>
               <dd>{formatoMonto(calculo.gravado, c.moneda)}</dd>

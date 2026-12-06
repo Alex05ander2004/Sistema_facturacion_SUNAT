@@ -63,7 +63,7 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             Emisor(emisor),
             Cliente(c),
             c.SujetoADetraccion ? Detraccion(c) : null,
-            c.Tipo == TipoComprobante.Factura ? FormaDePago(c, moneda) : null,
+            c.Tipo == TipoComprobante.Factura || c.FormaPago == FormaPago.Credito ? FormaDePago(c, moneda) : null,
             TotalImpuestosDocumento(c, moneda),
 
             // La nota de débito nombra distinto el mismo bloque de totales.

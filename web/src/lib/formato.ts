@@ -109,6 +109,13 @@ export const MOTIVOS_NOTA = {
     total: false,
     soloFactura: false,
   },
+  AjusteCuotas: {
+    codigo: "13",
+    nombre: "Ajuste de montos y fechas de pago",
+    ayuda: "Cambias las cuotas de lo que falta cobrar. No acredita importes.",
+    total: false,
+    soloFactura: true,
+  },
 } as const;
 
 /** Afectación al IGV (catálogo 07). `operacion` es la fila del resumen de totales. */

@@ -66,13 +66,25 @@ public static class Panel
                     .Select(g => new { g.Key.Estado, g.Key.PorInformar, Cantidad = g.Count(), MasAntigua = g.Min(c => c.FechaEmision) })
                     .ToListAsync(ct);
                 // SUNAT no se entera de los cobros: lo pendiente sale de las cuotas sin fecha de cobro.
-                var cuotas = await db.Comprobantes.AsNoTracking()
-                    .Where(c => c.FormaPago == FormaPago.Credito
-                                && c.Estado != EstadoSunat.Rechazado && c.Estado != EstadoSunat.Anulado)
-                    .SelectMany(c => c.Cuotas.Where(q => q.FechaCobro == null).Select(q => new CuotaPorCobrar(
-                        c.Id, c.Serie + "-" + c.Correlativo, c.ClienteRazonSocial, q.Numero, c.Cuotas.Count(),
-                        c.Moneda, q.Monto, q.Vencimiento)))
+                // Las notas de crédito rebajan lo pendiente y un ajuste (motivo 13) cambia las cuotas: se calcula por factura.
+                var facturas = await db.Comprobantes.AsNoTracking()
+                    .Where(c => c.Tipo == TipoComprobante.Factura && c.FormaPago == FormaPago.Credito
+                                && c.Estado != EstadoSunat.Rechazado && c.Estado != EstadoSunat.Anulado
+                                && c.Cuotas.Any(q => q.FechaCobro == null))
                     .ToListAsync(ct);
+                var ids = facturas.Select(f => f.Id).ToList();
+                var notas = (await db.Comprobantes.AsNoTracking()
+                        .Where(n => n.ReferenciaId != null && ids.Contains(n.ReferenciaId.Value))
+                        .OrderBy(n => n.Id).ToListAsync(ct))
+                    .ToLookup(n => n.ReferenciaId!.Value);
+                var cuotas = facturas.SelectMany(f =>
+                    {
+                        var cronograma = Cobranza.Cronograma(f, notas[f.Id]);
+                        var vigentes = cronograma.Count(q => q.Documento == cronograma[^1].Documento);
+                        return cronograma.Where(q => q.PorCobrar > 0).Select(q => new CuotaPorCobrar(
+                            f.Id, f.Numero, f.ClienteRazonSocial, q.Cuota.Numero, vigentes, f.Moneda, q.PorCobrar, q.Cuota.Vencimiento));
+                    })
+                    .ToList();
 
                 var porInformar = atencion.Where(a => a.Estado == EstadoSunat.Pendiente && a.PorInformar).ToList();
 

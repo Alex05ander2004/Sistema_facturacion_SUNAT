@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 18 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones y ventas al crédito en cuotas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 19 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones y ventas al crédito en cuotas con su cobranza y ajustes. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 Para probarlo sin instalar nada más que Docker, ver [Demo en un comando](#demo-en-un-comando).
 
@@ -195,6 +195,7 @@ Se emiten desde el detalle de una factura o boleta **aceptada** por SUNAT. La no
 | 05 | Descuento por ítem | Un importe con IGV de cada línea indicada (solo facturas) |
 | 06 | Devolución total | Todo el comprobante |
 | 07 | Devolución por ítem | Las cantidades que se indiquen de cada línea |
+| 13 | Ajuste de montos y fechas de pago | Nada: cambia las cuotas de lo que falta cobrar de una factura al crédito |
 
 - **Serie.** La nota lleva la letra del comprobante que modifica: FC01 para facturas y BC01 para boletas. La migración crea ambas series.
 - **Saldo por línea.** Nunca se devuelve más de lo vendido. Las notas rechazadas por SUNAT no cuentan. Un motivo total solo cabe si el comprobante aún no tiene notas.
@@ -285,7 +286,9 @@ Una factura se paga al contado o al crédito en cuotas, cada una con su monto y 
 - **XML.** `PaymentTerms` con `FormaPago` / `Credito` y el monto neto pendiente, y después uno por cuota (`Cuota001`, `Cuota002`…) con su monto y `PaymentDueDate`. El PDF muestra la forma de pago y la tabla de cuotas.
 - **Cobros.** SUNAT no recibe los cobros: el sistema los registra por cuota para saber qué falta cobrar. Desde el detalle se marca una cuota como cobrada o se deshace el cobro; una factura rechazada o dada de baja no tiene nada que cobrar.
 - **Panel.** "Por cobrar" muestra lo pendiente por moneda, cuánto ya venció y las cuotas vencidas o que vencen en los próximos 30 días.
-- El servicio beta de SUNAT aceptó facturas al crédito de una y dos cuotas, también una con detracción, con código 0 y sin observaciones.
+- **Notas de crédito.** Una devolución, un descuento o una anulación rebajan lo que falta cobrar, empezando por la última cuota: el detalle muestra cuánto rebajó la nota y lo que queda de cada cuota.
+- **Ajuste de cuotas (motivo 13).** Para cambiar montos o fechas de lo que falta cobrar se emite una nota de crédito con importes en cero y el nuevo cronograma (`PaymentTerms` con el nuevo monto neto pendiente y las cuotas). Sus cuotas suman lo que falta cobrar y reemplazan a las que no se cobraron; lo cobrado antes queda como historia. La web la abre desde "Cambiar cuotas o fechas", con el cronograma vigente ya cargado. Si la nota se rechaza o se da de baja, vuelve a regir el cronograma anterior.
+- El servicio beta de SUNAT aceptó facturas al crédito de una y dos cuotas, también una con detracción, una nota de ajuste que pasa dos cuotas a tres y una devolución sobre una factura al crédito, con código 0 y sin observaciones.
 
 ## Endpoints
 
@@ -314,7 +317,7 @@ Una factura se paga al contado o al crédito en cuotas, cada una con su monto y 
 | `GET` | `/api/series`, `/api/emisor` | Configuración del emisor |
 | `PUT` | `/api/emisor/cuenta-detracciones` | Registra o quita la cuenta de detracciones del Banco de la Nación (solo administradores) |
 | `GET` | `/api/detracciones` | Servicios sujetos a detracción con su porcentaje |
-| `POST` | `/api/comprobantes/{id}/cuotas/{numero}/cobro` | Registra el cobro de una cuota de una factura al crédito (hoy, o la `fecha` indicada) |
+| `POST` | `/api/comprobantes/{id}/cuotas/{numero}/cobro` | Registra el cobro de una cuota del cronograma vigente (hoy, o la `fecha` indicada). `id` es la factura o la nota de ajuste que fijó la cuota |
 | `DELETE` | `/api/comprobantes/{id}/cuotas/{numero}/cobro` | Deshace el cobro de una cuota |
 | `GET` | `/api/panel` | Ventas de hoy y del mes por moneda (con su IGV), ventas de los últimos 30 días, lo que necesita atención y lo que falta cobrar |
 | `POST` | `/api/auth/ingresar` | Inicia sesión y devuelve el token (`Authorization: Bearer ...`) |
@@ -375,6 +378,7 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 16: panel de inicio y demo.** Portada con el cuadre del día y del mes, gráfico de ventas de 30 días y lo que falta atender; lista de comprobantes adaptada al teléfono; demo con Docker en un comando, con una semana de ventas aceptadas por el servicio beta.
 - [x] **Etapa 17: detracciones.** Facturas por servicios del Anexo 3 del SPOT, con tipo de operación 1001, leyenda, cuenta del Banco de la Nación, porcentaje y monto en el XML, el PDF y la web; cuenta de la empresa en la nueva pantalla Empresa. Probado contra el servicio beta.
 - [x] **Etapa 18: ventas al crédito.** Facturas en cuotas con monto y vencimiento en el XML, el PDF y la web; registro de cobros por cuota y sección Por cobrar en el panel. Probado contra el servicio beta.
+- [x] **Etapa 19: notas de crédito sobre ventas al crédito.** Las notas rebajan lo que falta cobrar y la nota de ajuste (motivo 13) cambia montos y fechas de las cuotas, con importes en cero. Probado contra el servicio beta.
 - [ ] **Ideas para seguir:** tipo de cambio (boletas en dólares sin documento y detracciones en dólares), detracciones por venta de bienes, exportaciones e IVAP.
 
 Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.

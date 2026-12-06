@@ -140,4 +140,85 @@ public class CreditoTests : IAsyncLifetime
 
         Assert.Contains("al contado", await Titulo(await _http.PostAsync($"/api/comprobantes/{id}/cuotas/1/cobro", null)));
     }
+
+    private async Task<int> FacturaAceptada(decimal horas, object[] cuotas)
+    {
+        var id = await Id(await Emitir(horas, cuotas));
+        (await _http.PostAsync($"/api/comprobantes/{id}/enviar", null)).EnsureSuccessStatusCode();
+        return id;
+    }
+
+    private Task<HttpResponseMessage> Nota(int factura, object cuerpo) =>
+        _http.PostAsJsonAsync($"/api/comprobantes/{factura}/notas-credito", cuerpo);
+
+    private static async Task<List<JsonElement>> Cronograma(HttpClient http, int factura) =>
+        (await http.GetFromJsonAsync<JsonElement>($"/api/comprobantes/{factura}")).GetProperty("cuotas").EnumerateArray().ToList();
+
+    [Fact]
+    public async Task El_ajuste_de_cuotas_pasa_a_regir_y_sus_cuotas_se_cobran_en_la_nota()
+    {
+        var factura = await FacturaAceptada(6m, [Cuota(300m, 30), Cuota(300m, 60)]);
+        (await _http.PostAsync($"/api/comprobantes/{factura}/cuotas/1/cobro", null)).EnsureSuccessStatusCode();
+
+        Assert.Contains("deben sumar S/ 300.00, lo que falta cobrar de F001-", await Titulo(await Nota(factura, new
+        {
+            motivo = "AjusteCuotas", sustento = "El cliente pidió más plazo", cuotas = new[] { Cuota(600m, 90) },
+        })));
+        var r = await Nota(factura, new
+        {
+            motivo = "AjusteCuotas", sustento = "El cliente pidió más plazo", cuotas = new[] { Cuota(150m, 90), Cuota(150m, 120) },
+        });
+        var nota = await Id(r);
+        var detalleNota = await _http.GetFromJsonAsync<JsonElement>($"/api/comprobantes/{nota}");
+        Assert.Equal(0m, detalleNota.GetProperty("total").GetDecimal());
+        Assert.Equal("Credito", detalleNota.GetProperty("formaPago").GetString());
+        var xml = await _http.GetStringAsync($"/api/comprobantes/{nota}/xml");
+        Assert.Contains("<cbc:ResponseCode>13</cbc:ResponseCode>", xml);
+        Assert.Contains("<cbc:PaymentMeansID>Cuota002</cbc:PaymentMeansID>", xml);
+
+        var cronograma = await Cronograma(_http, factura);
+        Assert.Equal([factura, nota, nota], cronograma.Select(q => q.GetProperty("comprobanteId").GetInt32()));
+        Assert.Equal([0m, 150m, 150m], cronograma.Select(q => q.GetProperty("porCobrar").GetDecimal()));
+
+        // La cuota 2 de la factura ya no rige; la 1 de la nota sí, y su cobro devuelve la factura.
+        Assert.Contains("ya no rige", await Titulo(await _http.PostAsync($"/api/comprobantes/{factura}/cuotas/2/cobro", null)));
+        var cobrada = await _http.PostAsync($"/api/comprobantes/{nota}/cuotas/1/cobro", null);
+        Assert.Equal(factura, (await cobrada.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32());
+        Assert.Equal(150m, (await Cronograma(_http, factura)).Sum(q => q.GetProperty("porCobrar").GetDecimal()));
+
+        // El cobro anterior al ajuste ya está descontado: no se deshace.
+        Assert.Contains("anterior al ajuste", await Titulo(await _http.DeleteAsync($"/api/comprobantes/{factura}/cuotas/1/cobro")));
+    }
+
+    [Fact]
+    public async Task Una_devolucion_rebaja_lo_por_cobrar_del_panel()
+    {
+        var factura = await FacturaAceptada(3m, [Cuota(100m, 5), Cuota(200m, 20)]);
+        var antes = Pendiente(await Panel());
+
+        await Id(await Nota(factura, new
+        {
+            motivo = "DevolucionPorItem", sustento = "Se canceló una hora", items = new[] { new { orden = 1, cantidad = 1m } },
+        }));
+
+        Assert.Equal(antes - 100m, Pendiente(await Panel()));
+        Assert.Equal([100m, 100m], (await Cronograma(_http, factura)).Select(q => q.GetProperty("porCobrar").GetDecimal()));
+        var proxima = (await Panel()).GetProperty("porCobrar").GetProperty("proximas").EnumerateArray()
+            .Single(q => q.GetProperty("comprobanteId").GetInt32() == factura && q.GetProperty("cuota").GetInt32() == 2);
+        Assert.Equal(100m, proxima.GetProperty("monto").GetDecimal());
+    }
+
+    [Fact]
+    public async Task El_ajuste_no_aplica_a_facturas_al_contado_y_no_consume_numero()
+    {
+        var factura = await FacturaAceptada(1m, []);
+        var antes = await _http.GetFromJsonAsync<JsonElement>("/api/series");
+
+        Assert.Contains("al contado", await Titulo(await Nota(factura, new
+        {
+            motivo = "AjusteCuotas", sustento = "Más plazo", cuotas = new[] { Cuota(100m, 30) },
+        })));
+
+        Assert.Equal(antes.ToString(), (await _http.GetFromJsonAsync<JsonElement>("/api/series")).ToString());
+    }
 }

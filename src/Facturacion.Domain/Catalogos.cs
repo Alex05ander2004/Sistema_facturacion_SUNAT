@@ -43,6 +43,8 @@ public enum MotivoNotaCredito
     DescuentoPorItem = 5,
     DevolucionTotal = 6,
     DevolucionPorItem = 7,
+    /// <summary>Corrige el monto neto pendiente de pago y/o las fechas y montos de las cuotas de una factura al crédito.</summary>
+    AjusteCuotas = 13,
 }
 
 /// <summary>Catálogo 06 de SUNAT: tipo de documento de identidad.</summary>
@@ -85,6 +87,7 @@ public static class Catalogos
         MotivoNotaCredito.DescuentoPorItem => "Descuento por ítem",
         MotivoNotaCredito.DevolucionTotal => "Devolución total",
         MotivoNotaCredito.DevolucionPorItem => "Devolución por ítem",
+        MotivoNotaCredito.AjusteCuotas => "Ajuste de montos y fechas de pago",
         _ => motivo.ToString(),
     };
 

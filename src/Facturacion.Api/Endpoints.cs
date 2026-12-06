@@ -67,7 +67,7 @@ public sealed record ComprobanteDetalle(
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
     DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas,
     bool PorResumen, bool ResumenEnCurso, IReadOnlyList<ResumenVinculado> Resumenes, DetraccionDetalle? Detraccion,
-    FormaPago FormaPago, decimal MontoPendiente, IReadOnlyList<CuotaDetalle> Cuotas)
+    FormaPago FormaPago, decimal MontoPendiente, decimal PorCobrar, IReadOnlyList<CuotaDetalle> Cuotas)
 {
     /// <summary>Detalle con las notas y las comunicaciones de baja del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
@@ -118,8 +118,19 @@ public sealed record ComprobanteDetalle(
         c is { DetraccionCodigo: { } codigo, DetraccionPorcentaje: { } porcentaje, DetraccionMonto: { } monto, DetraccionCuenta: { } cuenta }
             ? new DetraccionDetalle(codigo, Detracciones.Buscar(codigo)?.Descripcion ?? "", porcentaje, monto, cuenta)
             : null,
-        c.FormaPago, c.MontoPendiente,
-        c.Cuotas.OrderBy(q => q.Numero).Select(q => new CuotaDetalle(q.Numero, q.Monto, q.Vencimiento, q.FechaCobro)).ToList());
+        c.FormaPago, c.MontoPendiente, CuotasDe(c, notas).Sum(q => q.PorCobrar), CuotasDe(c, notas));
+
+    /// <summary>
+    /// En una factura, su cronograma vigente (con lo cobrado en cronogramas anteriores); en una nota de ajuste,
+    /// las cuotas que informa.
+    /// </summary>
+    private static List<CuotaDetalle> CuotasDe(Comprobante c, IReadOnlyCollection<Comprobante> notas) =>
+        c.Tipo == TipoComprobante.Factura
+            ? Cobranza.Cronograma(c, notas).Select(q => new CuotaDetalle(
+                q.Documento.Id, q.Documento.Numero, q.Cuota.Numero, q.Cuota.Monto, q.Cuota.Vencimiento, q.Cuota.FechaCobro,
+                q.PorCobrar)).ToList()
+            : c.Cuotas.OrderBy(q => q.Numero).Select(q => new CuotaDetalle(
+                c.Id, c.Numero, q.Numero, q.Monto, q.Vencimiento, q.FechaCobro, q.Cobrada ? 0m : q.Monto)).ToList();
 
     private static (string Nombre, string Codigo, string Descripcion)? Motivo(Comprobante c) => c switch
     {
@@ -164,9 +175,13 @@ public sealed record DetraccionDetalle(string Codigo, string Descripcion, decima
 
 public sealed record CambioCuentaDetracciones(string? Cuenta);
 
+/// <param name="ComprobanteId">La factura o la nota de ajuste (motivo 13) que fijó la cuota: su cobro se registra ahí.</param>
+/// <param name="Documento">Número de ese comprobante.</param>
 /// <param name="Numero">1, 2, 3…: en el XML, Cuota001, Cuota002…</param>
 /// <param name="FechaCobro">Cuándo se cobró; null si sigue por cobrar. SUNAT no se entera de los cobros.</param>
-public sealed record CuotaDetalle(int Numero, decimal Monto, DateOnly Vencimiento, DateOnly? FechaCobro);
+/// <param name="PorCobrar">Lo que falta cobrar: cero si se cobró o si una nota de crédito la cubrió.</param>
+public sealed record CuotaDetalle(
+    int ComprobanteId, string Documento, int Numero, decimal Monto, DateOnly Vencimiento, DateOnly? FechaCobro, decimal PorCobrar);
 
 /// <param name="Fecha">Día en que se cobró; si no se indica, hoy.</param>
 public sealed record CobroCuota(DateOnly? Fecha);
@@ -344,31 +359,22 @@ public static class Endpoints
             .WithSummary("Descargar la constancia de recepción (CDR) de SUNAT");
 
         api.MapPost("/{id:int}/cuotas/{numero:int}/cobro",
-                async (int id, int numero, CobroCuota? cobro, FacturacionDbContext db, IReloj reloj, CancellationToken ct) =>
-            {
-                if (await db.Comprobantes.SingleOrDefaultAsync(c => c.Id == id, ct) is not { } c)
-                    return Results.NotFound();
-                var fecha = cobro?.Fecha ?? reloj.Hoy;
-                if (fecha > reloj.Hoy)
-                    throw new DomainException("La fecha de cobro no puede ser posterior a hoy.");
-                c.CobrarCuota(numero, fecha);
-                await db.SaveChangesAsync(ct);
-                return Results.Ok(await ComprobanteDetalle.CargarAsync(c, db, ct));
-            })
+                async (int id, int numero, CobroCuota? cobro, RegistrarCobro registrar, FacturacionDbContext db, CancellationToken ct) =>
+                    await registrar.CobrarAsync(id, numero, cobro?.Fecha, ct) is { } factura
+                        ? Results.Ok(await ComprobanteDetalle.CargarAsync(factura, db, ct))
+                        : Results.NotFound())
             .WithSummary("Registrar el cobro de una cuota")
-            .WithDescription("Solo en facturas al crédito que no fueron rechazadas ni dadas de baja. El cobro queda en el "
-                + "sistema para saber qué falta cobrar; SUNAT no lo recibe.");
+            .WithDescription("La cuota es de la factura al crédito o de la nota de ajuste (motivo 13) que fijó el cronograma "
+                + "vigente, y debe tener saldo. Devuelve la factura. El cobro queda en el sistema; SUNAT no lo recibe.");
 
-        api.MapDelete("/{id:int}/cuotas/{numero:int}/cobro", async (int id, int numero, FacturacionDbContext db, CancellationToken ct) =>
-            {
-                if (await db.Comprobantes.SingleOrDefaultAsync(c => c.Id == id, ct) is not { } c)
-                    return Results.NotFound();
-                c.AnularCobroCuota(numero);
-                await db.SaveChangesAsync(ct);
-                return Results.Ok(await ComprobanteDetalle.CargarAsync(c, db, ct));
-            })
+        api.MapDelete("/{id:int}/cuotas/{numero:int}/cobro",
+                async (int id, int numero, RegistrarCobro registrar, FacturacionDbContext db, CancellationToken ct) =>
+                    await registrar.AnularAsync(id, numero, ct) is { } factura
+                        ? Results.Ok(await ComprobanteDetalle.CargarAsync(factura, db, ct))
+                        : Results.NotFound())
             .WithSummary("Deshacer el cobro de una cuota")
-            .WithDescription("Para un cobro registrado por error: la cuota vuelve a quedar por cobrar.");
+            .WithDescription("Para un cobro registrado por error: la cuota vuelve a quedar por cobrar. Un cobro anterior a un "
+                + "ajuste de cuotas no se deshace, porque el ajuste ya lo descontó.");
 
         api.MapPost("/{id:int}/baja", async (int id, DarDeBajaSolicitud solicitud, DarDeBaja dar, CancellationToken ct) =>
             {

@@ -213,6 +213,7 @@ export interface SolicitudNota {
   items: { orden: number; cantidad: number }[];
   importe?: number;
   descuentos?: { orden: number; importe: number }[];
+  cuotas?: { monto: number; vencimiento: string }[];
   enviarAhora: boolean;
 }
 
@@ -232,6 +233,8 @@ export async function emitirNotaCredito(
         solicitud.motivo === "DescuentoPorItem"
           ? solicitud.descuentos
           : undefined,
+      cuotas:
+        solicitud.motivo === "AjusteCuotas" ? solicitud.cuotas : undefined,
     });
     id = n.id;
   } catch (e) {

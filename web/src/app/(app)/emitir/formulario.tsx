@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 import { emitirComprobante } from "@/app/acciones";
+import { EditorCuotas, useCuotas } from "@/components/editor-cuotas";
 import { Aviso } from "@/components/ui";
 import type {
   Afectacion,
@@ -20,7 +21,6 @@ import {
   type Moneda,
   redondear,
   montosLinea,
-  sumarDias,
   TIPOS_DOCUMENTO,
   UNIDADES,
 } from "@/lib/formato";
@@ -30,26 +30,6 @@ const LIMITE_BOLETA_SIN_DOCUMENTO = 700;
 
 /** Desde más de este total una factura en soles puede estar sujeta a detracción (igual que el backend). */
 const MINIMO_DETRACCION = 700;
-
-/** Como el backend: una venta al crédito lleva de 1 a 24 cuotas. */
-const MAXIMO_CUOTAS = 24;
-
-interface CuotaEditable {
-  clave: number;
-  vencimiento: string;
-  monto: string;
-}
-
-/** Reparte un monto en n cuotas iguales al céntimo; la última absorbe la diferencia. */
-function repartir(total: number, n: number) {
-  const centimos = Math.round(total * 100);
-  const base = Math.floor(centimos / n);
-  return Array.from({ length: n }, (_, i) =>
-    i === n - 1 ? (centimos - base * (n - 1)) / 100 : base / 100,
-  );
-}
-
-const aNumero = (texto: string) => Number(texto.replace(",", "."));
 
 interface Linea {
   clave: number;
@@ -90,11 +70,6 @@ export function FormularioEmision({
   const [codigoDetraccion, setCodigoDetraccion] = useState("");
   const hoy = useMemo(() => hoyEnLima(), []);
   const [alCredito, setAlCredito] = useState(false);
-  const [cuotas, setCuotas] = useState<CuotaEditable[]>([
-    { clave: 0, vencimiento: sumarDias(hoyEnLima(), 30), monto: "" },
-  ]);
-  // Mientras nadie toque un monto, las cuotas se reparten solas y siguen al total.
-  const [repartoAutomatico, setRepartoAutomatico] = useState(true);
   const [error, setError] = useState<string>();
   const [emitiendo, iniciar] = useTransition();
 
@@ -160,45 +135,7 @@ export function FormularioEmision({
   // Al crédito, las cuotas suman lo que el cliente paga a la empresa: el total menos la detracción.
   const pendiente = redondear(calculo.total - montoDetraccion);
   const credito = esFactura && alCredito;
-  const montosCuotas = repartoAutomatico
-    ? repartir(pendiente, cuotas.length)
-    : cuotas.map((q) => aNumero(q.monto));
-  const sumaCuotas = redondear(
-    montosCuotas.reduce((s, m) => s + (Number.isFinite(m) ? m : 0), 0),
-  );
-
-  const editarCuota = (clave: number, cambios: Partial<CuotaEditable>) => {
-    const cambiar = (qs: CuotaEditable[]) =>
-      qs.map((q) => (q.clave === clave ? { ...q, ...cambios } : q));
-    if (cambios.monto === undefined) return setCuotas(cambiar);
-    // El primer monto que se escribe a mano fija los demás tal como se ven.
-    setCuotas(
-      cambiar(
-        repartoAutomatico
-          ? cuotas.map((q, i) => ({ ...q, monto: montosCuotas[i].toFixed(2) }))
-          : cuotas,
-      ),
-    );
-    setRepartoAutomatico(false);
-  };
-
-  const agregarCuota = () => {
-    const ultima = cuotas[cuotas.length - 1]?.vencimiento || hoy;
-    setCuotas((qs) => [
-      ...qs,
-      {
-        clave: Math.max(...qs.map((q) => q.clave)) + 1,
-        vencimiento: sumarDias(ultima, 30),
-        monto: "",
-      },
-    ]);
-    setRepartoAutomatico(true);
-  };
-
-  const quitarCuota = (clave: number) => {
-    setCuotas((qs) => qs.filter((q) => q.clave !== clave));
-    setRepartoAutomatico(true);
-  };
+  const cuotas = useCuotas(pendiente, hoy);
 
   const cambiarMoneda = (nueva: Moneda) => {
     setMoneda(nueva);
@@ -235,22 +172,7 @@ export function FormularioEmision({
     if (boletaSinDocumentoExcedida) return avisoBoleta;
     if (servicio && !cuentaDetracciones)
       return "Registra primero la cuenta de detracciones de la empresa.";
-    if (credito) {
-      if (cuotas.some((q) => !q.vencimiento))
-        return "Cada cuota debe tener fecha de vencimiento.";
-      if (cuotas.some((q) => q.vencimiento <= hoy))
-        return "Las cuotas deben vencer después de hoy, la fecha de emisión.";
-      if (
-        cuotas.some(
-          (q, i) => i > 0 && q.vencimiento <= cuotas[i - 1].vencimiento,
-        )
-      )
-        return "Cada cuota debe vencer después de la anterior.";
-      if (montosCuotas.some((m) => !(m > 0)))
-        return "Cada cuota debe ser mayor que cero.";
-      if (sumaCuotas !== pendiente)
-        return `Las cuotas suman ${formatoMonto(sumaCuotas, moneda)} y deben sumar ${formatoMonto(pendiente, moneda)}.`;
-    }
+    if (credito) return cuotas.problema(moneda);
   };
 
   const emitir = (e: React.FormEvent) => {
@@ -268,12 +190,7 @@ export function FormularioEmision({
           cantidad: f.cantidad,
         })),
         detraccion: servicio?.codigo,
-        cuotas: credito
-          ? cuotas.map((q, i) => ({
-              monto: montosCuotas[i],
-              vencimiento: q.vencimiento,
-            }))
-          : undefined,
+        cuotas: credito ? cuotas.paraEnviar() : undefined,
         enviarAhora: enviarAhora && !vaPorResumen,
       });
       if (r?.error) setError(r.error);
@@ -547,111 +464,12 @@ export function FormularioEmision({
             </div>
 
             {credito && (
-              <>
-                <table className="libro border-t border-renglon [&_td]:px-3 [&_th]:px-3">
-                  <thead>
-                    <tr>
-                      <th className="w-16">Cuota</th>
-                      <th>Vence</th>
-                      <th className="w-36 text-right">Monto</th>
-                      <th className="w-10">
-                        <span className="sr-only">Quitar</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cuotas.map((q, i) => (
-                      <tr key={q.clave}>
-                        <td className="numero text-texto-suave">
-                          {String(i + 1).padStart(3, "0")}
-                        </td>
-                        <td>
-                          <input
-                            type="date"
-                            aria-label={`Vencimiento de la cuota ${i + 1}`}
-                            className="campo monto max-w-44"
-                            min={sumarDias(hoy, 1)}
-                            value={q.vencimiento}
-                            onChange={(e) =>
-                              editarCuota(q.clave, {
-                                vencimiento: e.target.value,
-                              })
-                            }
-                          />
-                        </td>
-                        <td>
-                          <input
-                            aria-label={`Monto de la cuota ${i + 1}`}
-                            className="campo monto text-right"
-                            inputMode="decimal"
-                            value={
-                              repartoAutomatico
-                                ? montosCuotas[i].toFixed(2)
-                                : q.monto
-                            }
-                            onChange={(e) =>
-                              editarCuota(q.clave, { monto: e.target.value })
-                            }
-                          />
-                        </td>
-                        <td className="text-center">
-                          <button
-                            type="button"
-                            onClick={() => quitarCuota(q.clave)}
-                            disabled={cuotas.length === 1}
-                            aria-label={`Quitar la cuota ${i + 1}`}
-                            className="rounded p-1 text-texto-suave hover:bg-papel hover:text-rechazado disabled:invisible"
-                          >
-                            ✕
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-renglon px-5 py-3 text-sm">
-                  <div className="flex flex-wrap gap-x-5 gap-y-1">
-                    {cuotas.length < MAXIMO_CUOTAS && (
-                      <button
-                        type="button"
-                        className="enlace"
-                        onClick={agregarCuota}
-                      >
-                        Agregar cuota
-                      </button>
-                    )}
-                    {!repartoAutomatico && (
-                      <button
-                        type="button"
-                        className="enlace"
-                        onClick={() => {
-                          setRepartoAutomatico(true);
-                          setError(undefined);
-                        }}
-                      >
-                        Repartir en partes iguales
-                      </button>
-                    )}
-                  </div>
-                  <p
-                    className={
-                      sumaCuotas === pendiente
-                        ? "text-texto-suave"
-                        : "font-semibold text-numeradora"
-                    }
-                  >
-                    Suman{" "}
-                    <span className="monto font-semibold">
-                      {formatoMonto(sumaCuotas, moneda)}
-                    </span>{" "}
-                    de{" "}
-                    <span className="monto font-semibold">
-                      {formatoMonto(pendiente, moneda)}
-                    </span>
-                    {servicio && ", el total menos la detracción"}
-                  </p>
-                </div>
-              </>
+              <EditorCuotas
+                cuotas={cuotas}
+                moneda={moneda}
+                queEs={servicio ? ", el total menos la detracción" : undefined}
+                alRepartir={() => setError(undefined)}
+              />
             )}
           </section>
         )}
@@ -685,12 +503,13 @@ export function FormularioEmision({
             </div>
           </dl>
 
-          {credito && cuotas[0]?.vencimiento && (
+          {credito && cuotas.cuotas[0]?.vencimiento && (
             <p className="text-sm text-texto-suave">
-              Al crédito en {cuotas.length}{" "}
-              {cuotas.length === 1 ? "cuota" : "cuotas"}; la primera vence el{" "}
+              Al crédito en {cuotas.cuotas.length}{" "}
+              {cuotas.cuotas.length === 1 ? "cuota" : "cuotas"}; la primera
+              vence el{" "}
               <span className="monto text-texto">
-                {formatoFecha(cuotas[0].vencimiento)}
+                {formatoFecha(cuotas.cuotas[0].vencimiento)}
               </span>
               .
             </p>

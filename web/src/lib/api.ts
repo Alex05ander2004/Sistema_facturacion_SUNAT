@@ -23,7 +23,8 @@ export type MotivoNota =
   | "DescuentoGlobal"
   | "DescuentoPorItem"
   | "DevolucionTotal"
-  | "DevolucionPorItem";
+  | "DevolucionPorItem"
+  | "AjusteCuotas";
 export type TipoDocumento = "SinDocumento" | "Dni" | "Ruc";
 export type EstadoSunat =
   "Pendiente" | "Aceptado" | "Rechazado" | "Error" | "Anulado";
@@ -184,9 +185,14 @@ export interface ComprobanteDetalle {
     cuenta: string;
   } | null;
   formaPago: FormaPago;
-  /** Lo que el cliente debe pagar a la empresa: el total menos la detracción. */
+  /** Lo que el cliente debe pagar a la empresa: el total menos la detracción. En un ajuste, lo que suman sus cuotas. */
   montoPendiente: number;
-  /** Solo en facturas al crédito, en orden. */
+  /** Lo que falta cobrar: sin lo cobrado ni lo que cubren las notas de crédito. */
+  porCobrar: number;
+  /**
+   * En una factura al crédito, su cronograma vigente: las cuotas que rigen (de la factura o del último ajuste) y,
+   * antes, las cobradas de cronogramas anteriores. En un ajuste (motivo 13), las cuotas que informa.
+   */
   cuotas: Cuota[];
 }
 
@@ -194,10 +200,15 @@ export type FormaPago = "Contado" | "Credito";
 
 /** Cuota de una factura al crédito. El cobro solo lo lleva el sistema: SUNAT no se entera. */
 export interface Cuota {
+  /** La factura o el ajuste que fijó la cuota: su cobro se registra ahí. */
+  comprobanteId: number;
+  documento: string;
   numero: number;
   monto: number;
   vencimiento: string;
   fechaCobro: string | null;
+  /** Cero si se cobró o si una nota de crédito la cubrió. */
+  porCobrar: number;
 }
 
 /** Servicio sujeto a detracción (Anexo 3 del SPOT, catálogo 54). */
@@ -467,6 +478,8 @@ export const api = {
       importe?: number;
       /** Descuento por ítem: línea del original e importe con IGV. */
       descuentos?: { orden: number; importe: number }[];
+      /** Ajuste de cuotas: el nuevo cronograma de lo que falta cobrar. */
+      cuotas?: { monto: number; vencimiento: string }[];
     },
   ) =>
     pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-credito`, {

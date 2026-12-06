@@ -2,22 +2,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Aviso, Cargando } from "@/components/ui";
-import { api, ErrorApi } from "@/lib/api";
-import { ESTADOS, formatoFecha, TIPOS_COMPROBANTE } from "@/lib/formato";
+import { api, ErrorApi, type MotivoNota } from "@/lib/api";
+import { ESTADOS, formatoFecha, MOTIVOS_NOTA, TIPOS_COMPROBANTE } from "@/lib/formato";
 import { FormularioNota } from "./formulario";
 
 export const metadata = { title: "Nota de crédito" };
 
-export default function NuevaNota({ params }: PageProps<"/comprobantes/[id]/nota">) {
+export default function NuevaNota({ params, searchParams }: PageProps<"/comprobantes/[id]/nota">) {
   return (
     <Suspense fallback={<Cargando filas={6} />}>
-      <Contenido params={params} />
+      <Contenido params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota">, "params">) {
+async function Contenido({ params, searchParams }: PageProps<"/comprobantes/[id]/nota">) {
   const { id } = await params;
+  const { motivo } = await searchParams;
   if (!/^\d+$/.test(id)) notFound();
   const [c, series, emisor] = await Promise.all([
     api.comprobante(Number(id)).catch((e) => {
@@ -57,7 +58,12 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota">, 
       ) : !serie ? (
         <Aviso>No hay una serie de notas de crédito que empiece con {c.numero[0]}.</Aviso>
       ) : (
-        <FormularioNota comprobante={c} serie={serie} porResumen={emisor.envioBoletas === "ResumenDiario" && c.numero.startsWith("B")} />
+        <FormularioNota
+          comprobante={c}
+          serie={serie}
+          porResumen={emisor.envioBoletas === "ResumenDiario" && c.numero.startsWith("B")}
+          motivoInicial={typeof motivo === "string" && motivo in MOTIVOS_NOTA ? (motivo as MotivoNota) : undefined}
+        />
       )}
     </>
   );
