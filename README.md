@@ -1,5 +1,7 @@
 # Facturación electrónica SUNAT
 
+[![CI](https://github.com/Alex05ander2004/Sistema_facturacion_SUNAT/actions/workflows/ci.yml/badge.svg)](https://github.com/Alex05ander2004/Sistema_facturacion_SUNAT/actions/workflows/ci.yml)
+
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
 > Estado: **etapas 1 a 19 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones y ventas al crédito en cuotas con su cobranza y ajustes. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
@@ -173,6 +175,8 @@ Hay dos proyectos:
 - **`Facturacion.IntegrationTests`**: la API real (con su `Program.cs`) sobre un PostgreSQL 17 que [Testcontainers](https://dotnet.testcontainers.org/) levanta en Docker y descarta al terminar. Necesitan Docker corriendo. SUNAT se reemplaza por un cliente falso, así que no dependen de internet.
 
 Las de integración cubren lo que solo se ve con la base de verdad: permisos y sesiones de punta a punta, migraciones, 25 emisiones simultáneas en la misma serie sin números repetidos ni saltos, que un error de validación no consuma número, la firma del XML descargado, y que cinco envíos simultáneos del mismo comprobante lleguen a SUNAT una sola vez. Las dos pruebas de concurrencia fallan si se quita el bloqueo `FOR UPDATE`.
+
+En cada push, [GitHub Actions](.github/workflows/ci.yml) compila con las advertencias como errores, corre los dos proyectos de pruebas (las de integración con el Docker del runner), pasa el lint y el build de la web y construye las dos imágenes Docker.
 
 Para correr solo unas u otras:
 
