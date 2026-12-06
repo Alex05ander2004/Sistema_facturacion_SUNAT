@@ -53,7 +53,7 @@ public static class DatosDemo
     }
 
     /// <summary>
-    /// Comprobantes de muestra para que la demostración no empiece vacía: facturas, boletas, una venta en dólares
+    /// Una semana de comprobantes de muestra para que la demostración y su panel no empiecen vacíos: facturas, boletas, una venta en dólares
     /// y operaciones exoneradas e inafectas. Se emiten como cualquier otro (número, XML y firma) y quedan pendientes:
     /// el envío automático los manda al servicio beta de SUNAT en cuanto arranca. Solo si aún no hay comprobantes.
     /// </summary>
@@ -67,19 +67,40 @@ public static class DatosDemo
         // El primer cliente de cada tipo de documento: los de la siembra.
         var clientes = (await db.Clientes.OrderBy(c => c.Id).ToListAsync(ct))
             .GroupBy(c => c.TipoDocumento).ToDictionary(g => g.Key, g => g.First().Id);
-        var emitir = scope.ServiceProvider.GetRequiredService<EmitirComprobante>();
+        var hoy = scope.ServiceProvider.GetRequiredService<IReloj>().Hoy;
 
         EmitirComprobanteSolicitud Venta(string serie, TipoDocumentoIdentidad cliente, params (string Codigo, decimal Cantidad)[] items) =>
             new(serie, clientes[cliente], items.Select(i => new ItemSolicitud(productos[i.Codigo], i.Cantidad)).ToList());
 
-        foreach (var venta in new[]
+        // Una semana de ventas, de la más antigua a hoy, para que el panel tenga historia desde el primer arranque.
+        var semana = new (int DiasAtras, EmitirComprobanteSolicitud Venta)[]
         {
-            Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 3m), ("CAF-001", 12m), ("SAN-001", 12m)),
-            Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("CAF-001", 2m), ("SAN-001", 1m)),
-            Venta("F001", TipoDocumentoIdentidad.Ruc, ("LIC-001", 1m)),
-            Venta("B001", TipoDocumentoIdentidad.Dni, ("LIB-001", 1m), ("EDU-001", 1m), ("CAF-001", 1m)),
-            Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 1m)),
-        })
+            (6, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 2m), ("CAF-001", 6m))),
+            (6, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("CAF-001", 3m))),
+            (5, Venta("B001", TipoDocumentoIdentidad.Dni, ("EDU-001", 1m), ("LIB-001", 2m))),
+            (4, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 4m), ("SAN-001", 20m))),
+            (4, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("SAN-001", 2m), ("CAF-001", 2m))),
+            (3, Venta("F001", TipoDocumentoIdentidad.Ruc, ("CAF-001", 30m))),
+            (2, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 1m), ("SAN-001", 6m))),
+            (2, Venta("B001", TipoDocumentoIdentidad.Dni, ("LIB-001", 1m))),
+            (1, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 5m), ("CAF-001", 15m), ("SAN-001", 15m))),
+            (0, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 3m), ("CAF-001", 12m), ("SAN-001", 12m))),
+            (0, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("CAF-001", 2m), ("SAN-001", 1m))),
+            (0, Venta("F001", TipoDocumentoIdentidad.Ruc, ("LIC-001", 1m))),
+            (0, Venta("B001", TipoDocumentoIdentidad.Dni, ("LIB-001", 1m), ("EDU-001", 1m), ("CAF-001", 1m))),
+            (0, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 1m))),
+        };
+        foreach (var (diasAtras, venta) in semana)
+        {
+            var emitir = ActivatorUtilities.CreateInstance<EmitirComprobante>(scope.ServiceProvider, new RelojFijo(hoy.AddDays(-diasAtras)));
             await emitir.EjecutarAsync(venta, ct);
+        }
+    }
+
+    /// <summary>Reloj que marca un día fijo: la siembra emite con fecha de días anteriores.</summary>
+    private sealed class RelojFijo(DateOnly hoy) : IReloj
+    {
+        public DateOnly Hoy => hoy;
+        public DateTimeOffset Ahora => DateTimeOffset.UtcNow;
     }
 }

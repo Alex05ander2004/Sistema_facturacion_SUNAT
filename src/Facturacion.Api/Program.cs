@@ -39,6 +39,7 @@ app.MapCatalogos();
 app.MapComprobantes();
 app.MapBajas();
 app.MapResumenes();
+app.MapPanel();
 
 if (app.Configuration.GetValue("BaseDeDatos:MigrarAlIniciar", false))
 {

@@ -10,7 +10,8 @@ import { COOKIE_SESION, type Rol } from "./token";
  */
 export const API_URL = process.env.API_URL ?? "http://localhost:5176";
 
-export type TipoComprobante = "Factura" | "Boleta" | "NotaCredito" | "NotaDebito";
+export type TipoComprobante =
+  "Factura" | "Boleta" | "NotaCredito" | "NotaDebito";
 /** Catálogo 10 de SUNAT, los motivos de nota de débito que el sistema emite. */
 export type MotivoDebito = "InteresesMora" | "AumentoValor" | "OtrosConceptos";
 /** Catálogo 07: si la línea lleva IGV. */
@@ -24,9 +25,11 @@ export type MotivoNota =
   | "DevolucionTotal"
   | "DevolucionPorItem";
 export type TipoDocumento = "SinDocumento" | "Dni" | "Ruc";
-export type EstadoSunat = "Pendiente" | "Aceptado" | "Rechazado" | "Error" | "Anulado";
+export type EstadoSunat =
+  "Pendiente" | "Aceptado" | "Rechazado" | "Error" | "Anulado";
 /** Estado de una comunicación de baja: se envía, SUNAT da un ticket y luego responde. */
-export type EstadoBaja = "Pendiente" | "EnProceso" | "Aceptada" | "Rechazada" | "Error";
+export type EstadoBaja =
+  "Pendiente" | "EnProceso" | "Aceptada" | "Rechazada" | "Error";
 
 /** Cómo se informan a SUNAT las boletas y sus notas: una por una o en el resumen diario. */
 export type ModoEnvioBoletas = "Individual" | "ResumenDiario";
@@ -164,7 +167,12 @@ export interface ComprobanteDetalle {
   /** Va en un resumen diario que SUNAT aún no resuelve. */
   resumenEnCurso: boolean;
   /** Resúmenes diarios que lo informaron o intentaron, el más reciente primero. */
-  resumenes: { id: number; identificador: string; fecha: string; estado: EstadoBaja }[];
+  resumenes: {
+    id: number;
+    identificador: string;
+    fecha: string;
+    estado: EstadoBaja;
+  }[];
 }
 
 /** Resumen diario (RC-AAAAMMDD-N) que informa boletas y notas de una fecha de emisión. */
@@ -184,7 +192,14 @@ export interface ResumenDetalle {
   intentos: number;
   proximoIntento: string | null;
   fechaRespuesta: string | null;
-  lineas: { orden: number; comprobanteId: number; tipo: TipoComprobante; numero: string; moneda: Moneda; total: number }[];
+  lineas: {
+    orden: number;
+    comprobanteId: number;
+    tipo: TipoComprobante;
+    numero: string;
+    moneda: Moneda;
+    total: number;
+  }[];
 }
 
 export interface ResumenFila {
@@ -207,6 +222,31 @@ export interface FechaPorInformar {
   /** Último día para informarlas. */
   fechaLimite: string;
   totales: { moneda: Moneda; total: number }[];
+}
+
+/** Ventas netas de un periodo: las notas de crédito restan; sin rechazados ni dados de baja. */
+export interface PeriodoVentas {
+  comprobantes: number;
+  porMoneda: { moneda: Moneda; total: number; igv: number }[];
+}
+
+export interface PanelVentas {
+  hoy: string;
+  dia: PeriodoVentas;
+  mes: PeriodoVentas;
+  /** Los últimos 30 días, del más antiguo a hoy, incluidos los días sin ventas. */
+  ultimosDias: {
+    fecha: string;
+    totales: { moneda: Moneda; total: number }[];
+  }[];
+  atencion: {
+    rechazados: number;
+    conError: number;
+    /** Por enviar uno por uno. */
+    pendientes: number;
+    boletasPorInformar: number;
+    plazoMasProximo: string | null;
+  };
 }
 
 /** Baja de un comprobante: comunicación de baja (RA-AAAAMMDD-N) o resumen diario (RC-AAAAMMDD-N). */
@@ -246,7 +286,10 @@ export async function autorizacion(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function pedir<T>(ruta: string, opciones: RequestInit & { anonimo?: boolean } = {}): Promise<T> {
+async function pedir<T>(
+  ruta: string,
+  opciones: RequestInit & { anonimo?: boolean } = {},
+): Promise<T> {
   const { anonimo, ...init } = opciones;
   let respuesta: Response;
   try {
@@ -259,7 +302,10 @@ async function pedir<T>(ruta: string, opciones: RequestInit & { anonimo?: boolea
       },
     });
   } catch {
-    throw new ErrorApi(`No se pudo conectar con la API en ${API_URL}. ¿Está corriendo?`, 503);
+    throw new ErrorApi(
+      `No se pudo conectar con la API en ${API_URL}. ¿Está corriendo?`,
+      503,
+    );
   }
 
   // La sesión venció, se cerró desde otro lado o la cuenta se desactivó: a ingresar de nuevo.
@@ -275,7 +321,9 @@ async function pedir<T>(ruta: string, opciones: RequestInit & { anonimo?: boolea
           : `La API respondió ${respuesta.status}.`;
     throw new ErrorApi(problema?.title ?? porDefecto, respuesta.status);
   }
-  return respuesta.status === 204 ? (undefined as T) : (respuesta.json() as Promise<T>);
+  return respuesta.status === 204
+    ? (undefined as T)
+    : (respuesta.json() as Promise<T>);
 }
 
 export interface Usuario {
@@ -297,27 +345,60 @@ export const api = {
   // Los datos del emisor salen impresos en cada comprobante: la API los da sin sesión.
   emisor: () => pedir<Emisor>("/api/emisor", { anonimo: true }),
   ingresar: (correo: string, clave: string) =>
-    pedir<Sesion>("/api/auth/ingresar", { method: "POST", body: JSON.stringify({ correo, clave }), anonimo: true }),
+    pedir<Sesion>("/api/auth/ingresar", {
+      method: "POST",
+      body: JSON.stringify({ correo, clave }),
+      anonimo: true,
+    }),
   cambiarClave: (claveActual: string, claveNueva: string) =>
-    pedir<Sesion>("/api/auth/clave", { method: "POST", body: JSON.stringify({ claveActual, claveNueva }) }),
+    pedir<Sesion>("/api/auth/clave", {
+      method: "POST",
+      body: JSON.stringify({ claveActual, claveNueva }),
+    }),
   usuarios: () => pedir<Usuario[]>("/api/usuarios"),
-  crearUsuario: (cuerpo: { nombre: string; correo: string; rol: Rol; clave: string }) =>
-    pedir<Usuario>("/api/usuarios", { method: "POST", body: JSON.stringify(cuerpo) }),
+  crearUsuario: (cuerpo: {
+    nombre: string;
+    correo: string;
+    rol: Rol;
+    clave: string;
+  }) =>
+    pedir<Usuario>("/api/usuarios", {
+      method: "POST",
+      body: JSON.stringify(cuerpo),
+    }),
   cambiarEstadoUsuario: (id: number, activo: boolean) =>
-    pedir<Usuario>(`/api/usuarios/${id}/estado`, { method: "PUT", body: JSON.stringify({ activo }) }),
+    pedir<Usuario>(`/api/usuarios/${id}/estado`, {
+      method: "PUT",
+      body: JSON.stringify({ activo }),
+    }),
 
   series: () => pedir<Serie[]>("/api/series"),
   clientes: () => pedir<Cliente[]>("/api/clientes"),
   productos: () => pedir<Producto[]>("/api/productos"),
-  comprobantes: (estado: EstadoSunat | undefined, pagina: number, tamano: number) => {
-    const q = new URLSearchParams({ pagina: String(pagina), tamano: String(tamano) });
+  comprobantes: (
+    estado: EstadoSunat | undefined,
+    pagina: number,
+    tamano: number,
+  ) => {
+    const q = new URLSearchParams({
+      pagina: String(pagina),
+      tamano: String(tamano),
+    });
     if (estado) q.set("estado", estado);
     return pedir<ComprobanteResumen[]>(`/api/comprobantes?${q}`);
   },
-  comprobante: (id: number) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}`),
+  comprobante: (id: number) =>
+    pedir<ComprobanteDetalle>(`/api/comprobantes/${id}`),
 
-  emitir: (cuerpo: { serie: string; clienteId: number; items: { productoId: number; cantidad: number }[] }) =>
-    pedir<ComprobanteDetalle>("/api/comprobantes", { method: "POST", body: JSON.stringify(cuerpo) }),
+  emitir: (cuerpo: {
+    serie: string;
+    clienteId: number;
+    items: { productoId: number; cantidad: number }[];
+  }) =>
+    pedir<ComprobanteDetalle>("/api/comprobantes", {
+      method: "POST",
+      body: JSON.stringify(cuerpo),
+    }),
   emitirNota: (
     id: number,
     cuerpo: {
@@ -329,34 +410,78 @@ export const api = {
       /** Descuento por ítem: línea del original e importe con IGV. */
       descuentos?: { orden: number; importe: number }[];
     },
-  ) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-credito`, { method: "POST", body: JSON.stringify(cuerpo) }),
+  ) =>
+    pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-credito`, {
+      method: "POST",
+      body: JSON.stringify(cuerpo),
+    }),
   emitirNotaDebito: (
     id: number,
     cuerpo: {
       motivo: MotivoDebito;
       sustento: string;
-      conceptos: { descripcion: string; cantidad: number; valorUnitario: number; afectacion: Afectacion }[];
+      conceptos: {
+        descripcion: string;
+        cantidad: number;
+        valorUnitario: number;
+        afectacion: Afectacion;
+      }[];
     },
-  ) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-debito`, { method: "POST", body: JSON.stringify(cuerpo) }),
-  enviar: (id: number) => pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/enviar`, { method: "POST" }),
+  ) =>
+    pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/notas-debito`, {
+      method: "POST",
+      body: JSON.stringify(cuerpo),
+    }),
+  enviar: (id: number) =>
+    pedir<ComprobanteDetalle>(`/api/comprobantes/${id}/enviar`, {
+      method: "POST",
+    }),
   consultarCdr: (id: number) =>
-    pedir<{ actualizado: boolean; codigo: string | null; mensaje: string; comprobante: ComprobanteDetalle }>(
-      `/api/comprobantes/${id}/consultar-cdr`,
-      { method: "POST" },
-    ),
+    pedir<{
+      actualizado: boolean;
+      codigo: string | null;
+      mensaje: string;
+      comprobante: ComprobanteDetalle;
+    }>(`/api/comprobantes/${id}/consultar-cdr`, { method: "POST" }),
   darDeBaja: (id: number, motivo: string) =>
-    pedir<BajaDetalle>(`/api/comprobantes/${id}/baja`, { method: "POST", body: JSON.stringify({ motivo }) }),
-  procesarBaja: (id: number) => pedir<BajaDetalle>(`/api/bajas/${id}/procesar`, { method: "POST" }),
+    pedir<BajaDetalle>(`/api/comprobantes/${id}/baja`, {
+      method: "POST",
+      body: JSON.stringify({ motivo }),
+    }),
+  procesarBaja: (id: number) =>
+    pedir<BajaDetalle>(`/api/bajas/${id}/procesar`, { method: "POST" }),
   cambiarEnvioBoletas: (modo: ModoEnvioBoletas) =>
-    pedir<Emisor>("/api/emisor/envio-boletas", { method: "PUT", body: JSON.stringify({ modo }) }),
-  resumenes: (pagina: number, tamano: number) => pedir<ResumenFila[]>(`/api/resumenes?pagina=${pagina}&tamano=${tamano}`),
+    pedir<Emisor>("/api/emisor/envio-boletas", {
+      method: "PUT",
+      body: JSON.stringify({ modo }),
+    }),
+  resumenes: (pagina: number, tamano: number) =>
+    pedir<ResumenFila[]>(`/api/resumenes?pagina=${pagina}&tamano=${tamano}`),
   porInformar: () => pedir<FechaPorInformar[]>("/api/resumenes/por-informar"),
+  panel: () => pedir<PanelVentas>("/api/panel"),
   resumen: (id: number) => pedir<ResumenDetalle>(`/api/resumenes/${id}`),
   informarResumen: (fechaEmision: string) =>
-    pedir<ResumenDetalle>("/api/resumenes", { method: "POST", body: JSON.stringify({ fechaEmision }) }),
-  procesarResumen: (id: number) => pedir<ResumenDetalle>(`/api/resumenes/${id}/procesar`, { method: "POST" }),
+    pedir<ResumenDetalle>("/api/resumenes", {
+      method: "POST",
+      body: JSON.stringify({ fechaEmision }),
+    }),
+  procesarResumen: (id: number) =>
+    pedir<ResumenDetalle>(`/api/resumenes/${id}/procesar`, { method: "POST" }),
   crearCliente: (cuerpo: Omit<Cliente, "id">) =>
-    pedir<Cliente>("/api/clientes", { method: "POST", body: JSON.stringify(cuerpo) }),
-  crearProducto: (cuerpo: { codigo: string; descripcion: string; unidadMedida: string; valorUnitario: number; moneda: Moneda; afectacion: Afectacion }) =>
-    pedir<Producto>("/api/productos", { method: "POST", body: JSON.stringify(cuerpo) }),
+    pedir<Cliente>("/api/clientes", {
+      method: "POST",
+      body: JSON.stringify(cuerpo),
+    }),
+  crearProducto: (cuerpo: {
+    codigo: string;
+    descripcion: string;
+    unidadMedida: string;
+    valorUnitario: number;
+    moneda: Moneda;
+    afectacion: Afectacion;
+  }) =>
+    pedir<Producto>("/api/productos", {
+      method: "POST",
+      body: JSON.stringify(cuerpo),
+    }),
 };

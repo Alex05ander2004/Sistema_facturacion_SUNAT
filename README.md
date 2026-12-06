@@ -2,25 +2,30 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 15 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas y envío de boletas por resumen diario. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 16 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario y panel de inicio con las ventas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 Para probarlo sin instalar nada más que Docker, ver [Demo en un comando](#demo-en-un-comando).
 
-![Lista de comprobantes, todos aceptados por SUNAT](docs/capturas/comprobantes.png)
+![Panel de inicio: cuadre del día y del mes, ventas de los últimos 30 días y lo que falta atender](docs/capturas/panel.png)
 
 <table>
   <tr>
+    <td width="50%"><img src="docs/capturas/comprobantes.png" alt="Lista de comprobantes, todos aceptados por SUNAT"></td>
     <td width="50%"><img src="docs/capturas/emitir.png" alt="Emisión de una factura con los totales calculados mientras se llenan las líneas"></td>
-    <td width="50%"><img src="docs/capturas/detalle.png" alt="Detalle de la factura F001-1 con la respuesta de SUNAT"></td>
   </tr>
   <tr>
+    <td>Comprobantes: filtros por estado y la respuesta de SUNAT de cada uno.</td>
     <td>Emisión: el número que le toca, el IGV y el total se calculan mientras se llenan las líneas.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/capturas/detalle.png" alt="Detalle de la factura F001-6 con la respuesta de SUNAT"></td>
+    <td width="50%"><img src="docs/capturas/pdf.png" alt="Representación impresa en PDF de la factura F001-6, con código QR"></td>
+  </tr>
+  <tr>
     <td>Detalle: líneas, totales y la respuesta de SUNAT leída del CDR.</td>
+    <td>Representación impresa en PDF, con el código QR y el valor resumen de la firma.</td>
   </tr>
 </table>
-
-<p align="center"><img src="docs/capturas/pdf.png" alt="Representación impresa en PDF de la factura F001-1, con código QR" width="640"></p>
-<p align="center">Representación impresa en PDF, con el código QR y el valor resumen de la firma.</p>
 
 ## Qué resuelve
 
@@ -81,8 +86,8 @@ docker compose --profile completo up --build
 
 Abre <http://localhost:3000>. La pantalla de ingreso muestra la cuenta de demostración, con un botón que la llena por ti. La API queda en <http://localhost:8080>, con su documentación interactiva (Scalar).
 
-- La base arranca con una empresa emisora, sus series, productos, clientes y cinco comprobantes: tres facturas (una en dólares) y dos boletas (una sin documento, otra a un DNI).
-- Esos comprobantes se envían solos al **servicio beta de SUNAT**, con el usuario público de pruebas `20000000001MODDATOS` / `moddatos`. En uno o dos minutos pasan a **Aceptado** y tienen su CDR.
+- La base arranca con una empresa emisora, sus series, productos, clientes y una semana de ventas: 14 facturas y boletas emitidas entre hace seis días y hoy, una en dólares, con productos gravados, exonerados e inafectos. Así el panel de inicio ya tiene historia.
+- Esos comprobantes se envían solos al **servicio beta de SUNAT**, con el usuario público de pruebas `20000000001MODDATOS` / `moddatos`. En unos minutos pasan a **Aceptado** y tienen su CDR.
 - El beta a veces responde HTTP 401 cuando recibe varios envíos seguidos. El comprobante sigue Pendiente y el envío automático lo reintenta al minuto; no hace falta hacer nada.
 - La base de la demo usa el puerto 5434, el mismo que la de desarrollo: detén una antes de levantar la otra.
 - Para borrar todo, datos incluidos: `docker compose --profile completo down -v`.
@@ -284,6 +289,7 @@ El sistema emite en soles (PEN) y en dólares (USD), los códigos del catálogo 
 | `GET` | `/api/comprobantes/{id}/cdr` | Constancia de recepción de SUNAT (`R-RUC-01-F001-1.zip`) |
 | `GET`, `POST` | `/api/clientes`, `/api/productos` | Catálogos |
 | `GET` | `/api/series`, `/api/emisor` | Configuración del emisor |
+| `GET` | `/api/panel` | Ventas de hoy y del mes por moneda (con su IGV), ventas de los últimos 30 días y lo que necesita atención |
 | `POST` | `/api/auth/ingresar` | Inicia sesión y devuelve el token (`Authorization: Bearer ...`) |
 | `GET` | `/api/auth/yo` | Usuario de la sesión |
 | `POST` | `/api/auth/clave` | Cambia la contraseña propia y devuelve un token nuevo |
@@ -339,6 +345,7 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 13: ventas en dólares.** Productos en soles o en dólares; el comprobante, sus notas y sus bajas van en la moneda de sus productos. Probado contra el servicio beta.
 - [x] **Etapa 14: operaciones exoneradas e inafectas.** Productos gravados, exonerados o inafectos; comprobantes mixtos con un subtotal por tributo en el XML; notas, bajas y PDF con cada operación aparte. Probado contra el servicio beta.
 - [x] **Etapa 15: boletas por resumen diario.** Ajuste de la empresa para informar boletas y sus notas en un resumen diario (estado 1), con envío automático desde el día siguiente y botón para enviar el de hoy. Probado contra el servicio beta.
+- [x] **Etapa 16: panel de inicio y demo.** Portada con el cuadre del día y del mes, gráfico de ventas de 30 días y lo que falta atender; lista de comprobantes adaptada al teléfono; demo con Docker en un comando, con una semana de ventas aceptadas por el servicio beta.
 - [ ] **Ideas para seguir:** tipo de cambio para boletas en dólares sin documento, exportaciones e IVAP.
 
 Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.

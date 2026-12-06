@@ -36,7 +36,7 @@ async function cargar(id: string) {
 export default function DetalleComprobante({ params }: PageProps<"/comprobantes/[id]">) {
   return (
     <>
-      <Link href="/" className="enlace text-sm">
+      <Link href="/comprobantes" className="enlace text-sm">
         Volver a comprobantes
       </Link>
       <Suspense fallback={<div className="mt-4"><Cargando filas={8} /></div>}>

@@ -26,7 +26,7 @@ services:
       ConnectionStrings__Facturacion: "Host=db;Port=5432;Database=facturacion;Username=facturacion;Password=facturacion_local"
       BaseDeDatos__MigrarAlIniciar: "true"
       BaseDeDatos__SembrarDatosDemo: "true"
-      # Cinco comprobantes de muestra al primer arranque; el envío automático los manda a SUNAT beta.
+      # Una semana de ventas de muestra al primer arranque; el envío automático las manda a SUNAT beta.
       BaseDeDatos__SembrarComprobantesDemo: "true"
       # Usuario y clave públicos del servicio beta de SUNAT (no son secretos: SUNAT los publica para pruebas).
       Sunat__Usuario: "20000000001MODDATOS"
