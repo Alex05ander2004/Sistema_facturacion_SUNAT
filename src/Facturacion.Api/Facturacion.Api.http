@@ -16,6 +16,19 @@ Content-Type: application/json
 GET {{api}}/api/productos
 Authorization: Bearer {{token}}
 
+### Registrar un producto en dólares (valor unitario sin IGV)
+POST {{api}}/api/productos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "codigo": "SOP-002",
+  "descripcion": "Soporte remoto por hora",
+  "unidadMedida": "ZZ",
+  "valorUnitario": 21.1864,
+  "moneda": "USD"
+}
+
 ### Clientes
 GET {{api}}/api/clientes
 Authorization: Bearer {{token}}

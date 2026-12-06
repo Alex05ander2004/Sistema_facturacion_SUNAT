@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 12 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja y resumen diario para anular boletas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 13 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas y ventas en dólares. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -17,6 +17,7 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 - **Notas de crédito.** Una venta aceptada no se edita: se corrige con una nota de crédito que la anula, devuelve parte de ella o le hace un descuento, sin acreditar nunca más de lo vendido (ver abajo).
 - **Notas de débito.** Los intereses por mora, un aumento de precio o una penalidad se cobran con una nota de débito sobre el comprobante, sin tocarlo.
 - **Bajas.** Un comprobante que no debió emitirse se da de baja ante SUNAT dentro de los 7 días siguientes, sin emitir una nota de crédito: las facturas con una comunicación de baja y las boletas con el resumen diario.
+- **Soles o dólares.** Cada producto se vende en una moneda; el comprobante toma la de sus productos y no las mezcla (ver abajo).
 - **Comprobante inmutable.** Se guarda una copia de los datos del cliente y del producto al momento de emitir: editar un precio después no cambia comprobantes pasados.
 
 ## Arquitectura
@@ -68,7 +69,7 @@ npm --prefix web install
 npm --prefix web run dev
 ```
 
-La web queda en <http://localhost:3000>. La API sola, en <http://localhost:5176>: es la documentación interactiva (Scalar), desde donde puedes probar cada endpoint. Al arrancar en desarrollo se aplican las migraciones y se cargan datos de prueba ficticios: una empresa emisora, dos series, tres productos y tres clientes.
+La web queda en <http://localhost:3000>. La API sola, en <http://localhost:5176>: es la documentación interactiva (Scalar), desde donde puedes probar cada endpoint. Al arrancar en desarrollo se aplican las migraciones y se cargan datos de prueba ficticios: una empresa emisora, sus series, cuatro productos (uno en dólares) y tres clientes.
 
 Para entrar usa el administrador de desarrollo definido en [`appsettings.Development.json`](src/Facturacion.Api/appsettings.Development.json) (`Autenticacion:AdministradorInicial`). Se crea solo la primera vez, cuando la base no tiene usuarios. Cambia su contraseña en **Mi cuenta**.
 
@@ -193,6 +194,17 @@ Deja sin efecto un comprobante ya **aceptado** por SUNAT. Desde la web es el bot
 - **Concurrencia.** El correlativo del día se toma con un bloqueo de PostgreSQL y un índice único; el comprobante se bloquea al crear y al procesar la baja, así una nota y una baja simultáneas nunca se cruzan.
 - Cada envío da de baja un solo comprobante. El servicio beta de SUNAT aceptó con código 0 bajas de facturas y de notas de débito (RA) y de boletas y notas de débito de boletas, gravadas e inafectas (RC). Sin la tasa del IGV en la línea, SUNAT rechaza el resumen con el error 2992.
 
+### Monedas
+
+El sistema emite en soles (PEN) y en dólares (USD), los códigos del catálogo 02 de SUNAT.
+
+- **La moneda es del producto.** Cada producto se registra en soles o en dólares, con su precio en esa moneda. El precio no depende de un tipo de cambio: una licencia de US$ 100 se cobra US$ 100 cualquier día.
+- **Una moneda por comprobante.** El comprobante toma la moneda de sus productos; mezclar soles y dólares se rechaza. En la web, la emisión pregunta en qué moneda se cobra y solo ofrece los productos de esa moneda.
+- **Notas y bajas.** Las notas de crédito y débito heredan la moneda del comprobante que modifican. La comunicación de baja y el resumen diario llevan los importes en esa misma moneda.
+- **XML y PDF.** `DocumentCurrencyCode` y cada `currencyID` van en la moneda del comprobante. El importe en letras cierra con «DÓLARES AMERICANOS» y el PDF muestra US$.
+- **Boletas en dólares.** Una boleta sin identificar al comprador cabe hasta S/ 700. El sistema no lleva tipo de cambio, así que no puede saber si una boleta en dólares pasa ese límite: le pide siempre DNI o RUC.
+- El servicio beta de SUNAT aceptó, en dólares, una factura, una boleta, notas de crédito (descuento y devolución) y de débito, una comunicación de baja y un resumen diario, todos con código 0 y sin observaciones.
+
 ## Endpoints
 
 | Método | Ruta | Qué hace |
@@ -264,9 +276,10 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 10: comunicación de baja.** Baja de facturas y sus notas con `sendSummary` y `getStatus`, correlativo diario, consulta del ticket en segundo plano, sello de baja en la web y en el PDF. Probado contra el servicio beta.
 - [x] **Etapa 11: resumen diario para anular boletas.** Boletas y sus notas se dan de baja con un resumen diario en estado 3, con su propio correlativo diario RC. Probado contra el servicio beta.
 - [x] **Etapa 12: descuentos por nota de crédito.** Motivos 04 (descuento global) y 05 (descuento por ítem) sobre facturas, con tope en el saldo del comprobante y de cada línea. Probado contra el servicio beta.
-- [ ] **Ideas para seguir:** informar boletas por resumen diario en lugar de una por una, otras monedas y operaciones exoneradas o inafectas.
+- [x] **Etapa 13: ventas en dólares.** Productos en soles o en dólares; el comprobante, sus notas y sus bajas van en la moneda de sus productos. Probado contra el servicio beta.
+- [ ] **Ideas para seguir:** informar boletas por resumen diario en lugar de una por una, operaciones exoneradas o inafectas, tipo de cambio para boletas en dólares sin documento.
 
-Alcance actual: ventas internas gravadas con IGV en soles; en notas de débito, conceptos gravados o inafectos. Quedan fuera, por ahora, las ventas exoneradas o inafectas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, el envío de boletas por resumen diario (estados 1 y 2) y otras monedas.
+Alcance actual: ventas internas gravadas con IGV en soles o dólares; en notas de débito, conceptos gravados o inafectos. Quedan fuera, por ahora, las ventas exoneradas o inafectas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, el envío de boletas por resumen diario (estados 1 y 2) y monedas distintas de soles y dólares.
 
 ## Notas sobre SUNAT
 

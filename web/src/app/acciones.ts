@@ -225,6 +225,7 @@ export async function crearProducto(_: Resultado, datos: FormData): Promise<Resu
       descripcion: String(datos.get("descripcion") ?? ""),
       unidadMedida: String(datos.get("unidadMedida") ?? "NIU"),
       valorUnitario,
+      moneda: datos.get("moneda") === "USD" ? "USD" : "PEN",
     });
     refresh();
     return { ok: `Producto ${p.codigo} registrado.` };

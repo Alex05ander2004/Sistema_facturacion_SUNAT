@@ -12,6 +12,7 @@ internal static class Semilla
 {
     public const int Cafe = 1;          // S/ 8.00 con IGV
     public const int Catering = 3;      // S/ 100.00 con IGV
+    public const int Licencia = 4;      // US$ 100.00 con IGV
     public const int ClienteRuc = 1;
     public const int ClienteDni = 2;
     public const int ClientesVarios = 3;
@@ -30,6 +31,41 @@ public class EmisionTests(ApiDePrueba api)
         var series = await http.GetFromJsonAsync<JsonElement>("/api/series");
         return series.EnumerateArray().Single(s => s.GetProperty("codigo").GetString() == serie)
             .GetProperty("ultimoCorrelativo").GetInt32();
+    }
+
+    [Fact]
+    public async Task Emite_en_dolares_con_productos_en_dolares_sin_mezclar_monedas()
+    {
+        using var http = await api.ClienteConSesionAsync();
+
+        var productos = await http.GetFromJsonAsync<JsonElement>("/api/productos");
+        Assert.Contains(productos.EnumerateArray(), p => p.GetProperty("moneda").GetString() == "USD");
+
+        var r = await http.PostAsJsonAsync("/api/comprobantes", Solicitud("F001", Semilla.ClienteRuc, Semilla.Licencia));
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var c = await Leer(r);
+        Assert.Equal("USD", c.GetProperty("moneda").GetString());
+        var xml = await http.GetStringAsync($"/api/comprobantes/{c.GetProperty("id").GetInt32()}/xml");
+        Assert.Contains("<cbc:DocumentCurrencyCode", xml);
+        Assert.Contains(">USD</cbc:DocumentCurrencyCode>", xml);
+        Assert.Contains("DÓLARES AMERICANOS", xml);
+
+        var mezcla = await http.PostAsJsonAsync("/api/comprobantes", new
+        {
+            serie = "F001", clienteId = Semilla.ClienteRuc,
+            items = new[] { new { productoId = Semilla.Cafe, cantidad = 1m }, new { productoId = Semilla.Licencia, cantidad = 1m } },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, mezcla.StatusCode);
+        var boleta = await http.PostAsJsonAsync("/api/comprobantes", Solicitud("B001", Semilla.ClientesVarios, Semilla.Licencia));
+        Assert.Equal(HttpStatusCode.BadRequest, boleta.StatusCode);
+
+        var nuevo = await http.PostAsJsonAsync("/api/productos",
+            new { codigo = "USD-" + Guid.NewGuid().ToString("N")[..6], descripcion = "Soporte", unidadMedida = "ZZ", valorUnitario = 10m, moneda = "usd" });
+        Assert.Equal(HttpStatusCode.Created, nuevo.StatusCode);
+        Assert.Equal("USD", (await Leer(nuevo)).GetProperty("moneda").GetString());
+        var euros = await http.PostAsJsonAsync("/api/productos",
+            new { codigo = "EUR-1", descripcion = "X", unidadMedida = "ZZ", valorUnitario = 10m, moneda = "EUR" });
+        Assert.Equal(HttpStatusCode.BadRequest, euros.StatusCode);
     }
 
     [Fact]

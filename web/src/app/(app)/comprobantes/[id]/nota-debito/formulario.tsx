@@ -4,7 +4,7 @@ import { useId, useMemo, useState, useTransition } from "react";
 import { emitirNotaDebito } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
 import type { Afectacion, MotivoDebito, Serie } from "@/lib/api";
-import { formatoSoles, MOTIVOS_DEBITO, redondear, TASA_IGV } from "@/lib/formato";
+import { formatoMonto, MOTIVOS_DEBITO, redondear, TASA_IGV } from "@/lib/formato";
 
 /** Igual que el backend (Comprobante.LargoMaximoSustento y ComprobanteLinea.LargoMaximoDescripcion). */
 const LARGO_SUSTENTO = 250;
@@ -21,7 +21,15 @@ interface Concepto {
 
 const numero = (texto: string) => Number(texto.replace(",", "."));
 
-export function FormularioNotaDebito({ comprobanteId, serie }: { comprobanteId: number; serie: Serie }) {
+export function FormularioNotaDebito({
+  comprobanteId,
+  serie,
+  moneda,
+}: {
+  comprobanteId: number;
+  serie: Serie;
+  moneda: string;
+}) {
   const idBase = useId();
   const [motivo, setMotivo] = useState<MotivoDebito>("InteresesMora");
   const sugerida = (m: MotivoDebito): Afectacion | "" => MOTIVOS_DEBITO[m].afectacion ?? "";
@@ -225,7 +233,7 @@ export function FormularioNotaDebito({ comprobanteId, serie }: { comprobanteId: 
                       </div>
                     </fieldset>
                     <p className="monto ml-auto pb-2 text-right font-semibold whitespace-nowrap text-texto">
-                      {f.valorVenta ? formatoSoles(f.valorVenta + f.igv) : "—"}
+                      {f.valorVenta ? formatoMonto(f.valorVenta + f.igv, moneda) : "—"}
                     </p>
                   </div>
                 </li>
@@ -278,21 +286,21 @@ export function FormularioNotaDebito({ comprobanteId, serie }: { comprobanteId: 
           <dl className="monto space-y-1.5 text-sm">
             <div className="flex justify-between text-texto-suave">
               <dt>Op. gravada</dt>
-              <dd>{formatoSoles(calculo.gravado)}</dd>
+              <dd>{formatoMonto(calculo.gravado, moneda)}</dd>
             </div>
             {calculo.inafecto > 0 && (
               <div className="flex justify-between text-texto-suave">
                 <dt>Op. inafecta</dt>
-                <dd>{formatoSoles(calculo.inafecto)}</dd>
+                <dd>{formatoMonto(calculo.inafecto, moneda)}</dd>
               </div>
             )}
             <div className="flex justify-between text-texto-suave">
               <dt>IGV (18%)</dt>
-              <dd>{formatoSoles(calculo.igv)}</dd>
+              <dd>{formatoMonto(calculo.igv, moneda)}</dd>
             </div>
             <div className="flex justify-between border-t-[3px] border-double border-renglon pt-2 text-xl font-bold text-texto">
               <dt>A cobrar</dt>
-              <dd className="total-final">{formatoSoles(calculo.total)}</dd>
+              <dd className="total-final">{formatoMonto(calculo.total, moneda)}</dd>
             </div>
           </dl>
 

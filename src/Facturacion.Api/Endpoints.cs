@@ -9,11 +9,13 @@ namespace Facturacion.Api;
 
 public sealed record ClienteNuevo(TipoDocumentoIdentidad TipoDocumento, string NumeroDocumento, string RazonSocial, string? Direccion);
 
-public sealed record ProductoNuevo(string Codigo, string Descripcion, string UnidadMedida, [property: Range(0.0001, 999999)] decimal ValorUnitario);
+/// <param name="Moneda">PEN (soles, si se omite) o USD (dólares).</param>
+public sealed record ProductoNuevo(
+    string Codigo, string Descripcion, string UnidadMedida, [property: Range(0.0001, 999999)] decimal ValorUnitario, string? Moneda = null);
 
 public sealed record ComprobanteResumen(
     int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision,
-    string Cliente, decimal Total, EstadoSunat Estado, string? Referencia);
+    string Cliente, decimal Total, EstadoSunat Estado, string? Referencia, string Moneda);
 
 /// <param name="Acreditado">En una factura o boleta: cantidad ya devuelta con notas de crédito no rechazadas.</param>
 /// <param name="ValorAcreditado">Valor de venta ya acreditado de la línea (sin IGV).</param>
@@ -145,13 +147,13 @@ public static class Endpoints
 
         api.MapGet("/productos", async (FacturacionDbContext db) =>
                 await db.Productos.AsNoTracking().OrderBy(p => p.Codigo)
-                    .Select(p => new { p.Id, p.Codigo, p.Descripcion, p.UnidadMedida, p.ValorUnitario, p.PrecioUnitario })
+                    .Select(p => new { p.Id, p.Codigo, p.Descripcion, p.UnidadMedida, p.ValorUnitario, p.PrecioUnitario, p.Moneda })
                     .ToListAsync())
-            .WithSummary("Lista de productos, con precio con y sin IGV");
+            .WithSummary("Lista de productos, con precio con y sin IGV y su moneda");
 
         api.MapPost("/productos", async (ProductoNuevo nuevo, FacturacionDbContext db) =>
             {
-                var producto = Producto.Crear(nuevo.Codigo, nuevo.Descripcion, nuevo.UnidadMedida, nuevo.ValorUnitario);
+                var producto = Producto.Crear(nuevo.Codigo, nuevo.Descripcion, nuevo.UnidadMedida, nuevo.ValorUnitario, nuevo.Moneda);
                 if (await db.Productos.AnyAsync(p => p.Codigo == producto.Codigo))
                     throw new DomainException($"Ya existe un producto con el código {producto.Codigo}.");
 
@@ -159,7 +161,8 @@ public static class Endpoints
                 await db.SaveChangesAsync();
                 return Results.Created($"/api/productos/{producto.Id}", producto);
             })
-            .WithSummary("Registrar un producto (valor unitario sin IGV)");
+            .WithSummary("Registrar un producto (valor unitario sin IGV)")
+            .WithDescription("La moneda (PEN o USD) fija en qué comprobantes va: uno en dólares solo lleva productos en dólares.");
     }
 
     public static void MapComprobantes(this IEndpointRouteBuilder app)
@@ -183,7 +186,7 @@ public static class Endpoints
                     .Skip((Math.Max(pagina, 1) - 1) * tamano).Take(tamano)
                     .Select(c => new ComprobanteResumen(
                         c.Id, c.Tipo, c.Serie + "-" + c.Correlativo, c.FechaEmision,
-                        c.ClienteRazonSocial, c.Total, c.Estado, c.ReferenciaNumero))
+                        c.ClienteRazonSocial, c.Total, c.Estado, c.ReferenciaNumero, c.Moneda))
                     .ToListAsync();
             })
             .WithSummary("Comprobantes emitidos, del más reciente al más antiguo")

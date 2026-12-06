@@ -67,12 +67,14 @@ public sealed class Producto
     public string Descripcion { get; private set; } = "";
     /// <summary>Unidad de medida según el catálogo 03 (NIU, ZZ...).</summary>
     public string UnidadMedida { get; private set; } = Catalogos.UnidadBienes;
-    /// <summary>Valor unitario sin IGV.</summary>
+    /// <summary>Valor unitario sin IGV, en la moneda del producto.</summary>
     public decimal ValorUnitario { get; private set; }
+    /// <summary>Moneda en que se vende (PEN o USD). Un comprobante solo lleva productos de una moneda.</summary>
+    public string Moneda { get; private set; } = Monedas.Soles;
 
     private Producto() { }
 
-    public static Producto Crear(string codigo, string descripcion, string unidad, decimal valorUnitario)
+    public static Producto Crear(string codigo, string descripcion, string unidad, decimal valorUnitario, string? moneda = null)
     {
         if (string.IsNullOrWhiteSpace(codigo) || string.IsNullOrWhiteSpace(descripcion))
             throw new DomainException("El código y la descripción del producto son obligatorios.");
@@ -85,6 +87,7 @@ public sealed class Producto
             Descripcion = descripcion.Trim(),
             UnidadMedida = unidad.Trim().ToUpperInvariant(),
             ValorUnitario = valorUnitario,
+            Moneda = Monedas.Validar(moneda),
         };
     }
 

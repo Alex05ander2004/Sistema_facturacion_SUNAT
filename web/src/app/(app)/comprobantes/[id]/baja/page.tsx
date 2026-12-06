@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Aviso, Cargando } from "@/components/ui";
 import { api, ErrorApi } from "@/lib/api";
-import { ESTADOS, formatoCredito, formatoFecha, formatoSoles, hoyEnLima, TIPOS_COMPROBANTE } from "@/lib/formato";
+import { ESTADOS, formatoCredito, formatoFecha, formatoMonto, hoyEnLima, TIPOS_COMPROBANTE } from "@/lib/formato";
 import { FormularioBaja } from "./formulario";
 
 export const metadata = { title: "Dar de baja" };
@@ -71,7 +71,7 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/baja">, 
         </h1>
         <p className="mt-1 text-texto-suave">
           {TIPOS_COMPROBANTE[c.tipo].corto} del {formatoFecha(c.fechaEmision)} a {c.clienteRazonSocial}, por{" "}
-          <span className="monto">{c.tipo === "NotaCredito" ? formatoCredito(c.total) : formatoSoles(c.total)}</span>
+          <span className="monto">{c.tipo === "NotaCredito" ? formatoCredito(c.total, c.moneda) : formatoMonto(c.total, c.moneda)}</span>
         </p>
       </header>
 

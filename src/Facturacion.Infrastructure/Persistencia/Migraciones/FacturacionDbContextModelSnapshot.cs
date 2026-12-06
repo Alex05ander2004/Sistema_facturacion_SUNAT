@@ -345,6 +345,14 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Moneda")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasDefaultValue("PEN")
+                        .IsFixedLength();
+
                     b.Property<string>("UnidadMedida")
                         .IsRequired()
                         .HasMaxLength(3)

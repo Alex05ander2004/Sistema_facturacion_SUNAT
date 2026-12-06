@@ -4,7 +4,7 @@ import { useId, useMemo, useState, useTransition } from "react";
 import { emitirNotaCredito } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
 import type { Afectacion, ComprobanteDetalle, MotivoNota, Serie } from "@/lib/api";
-import { formatoCredito, formatoSoles, MOTIVOS_NOTA, redondear, TASA_IGV, UNIDADES } from "@/lib/formato";
+import { formatoCredito, formatoMonto, MONEDAS, MOTIVOS_NOTA, redondear, TASA_IGV, UNIDADES } from "@/lib/formato";
 
 /** Igual que el backend (Comprobante.LargoMaximoSustento). */
 const LARGO_SUSTENTO = 250;
@@ -97,7 +97,7 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
           : "Las cantidades deben ser mayores que cero.";
       const excedida = elegidas.find((f) => f.importe > f.queda);
       if (excedida)
-        return `${excedida.linea.descripcion} tuvo un descuento: devolver esa cantidad supera lo que queda de la línea (${formatoSoles(excedida.queda)}). Devuelve todo lo que falta.`;
+        return `${excedida.linea.descripcion} tuvo un descuento: devolver esa cantidad supera lo que queda de la línea (${formatoMonto(excedida.queda, c.moneda)}). Devuelve todo lo que falta.`;
     }
     if (descuentoItem) {
       const elegidas = calculo.filas.filter((f) => (importes[f.linea.orden] ?? "").trim() !== "");
@@ -106,16 +106,16 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
       if (mala) return `El descuento de ${mala.linea.descripcion} debe ser mayor que cero, con dos decimales como máximo.`;
       const excedida = elegidas.find((f) => f.importe >= f.queda);
       if (excedida)
-        return `El descuento de ${excedida.linea.descripcion} debe ser menor que lo que queda de la línea (${formatoSoles(excedida.queda)}). Para acreditarla entera, devuélvela.`;
+        return `El descuento de ${excedida.linea.descripcion} debe ser menor que lo que queda de la línea (${formatoMonto(excedida.queda, c.moneda)}). Para acreditarla entera, devuélvela.`;
     }
     if (descuentoGlobal) {
       const importe = numero(importeGlobal);
       if (!importeValido(importe)) return "Escribe el descuento: un importe mayor que cero, con dos decimales como máximo.";
       if (importe >= saldo)
-        return `El descuento debe ser menor que lo que queda de ${c.numero} (${formatoSoles(saldo)}). Para acreditarlo todo, anula la operación.`;
+        return `El descuento debe ser menor que lo que queda de ${c.numero} (${formatoMonto(saldo, c.moneda)}). Para acreditarlo todo, anula la operación.`;
     }
     if (calculo.total > saldo)
-      return `La nota acredita ${formatoSoles(calculo.total)} y de ${c.numero} solo quedan ${formatoSoles(saldo)} por acreditar.`;
+      return `La nota acredita ${formatoMonto(calculo.total, c.moneda)} y de ${c.numero} solo quedan ${formatoMonto(saldo, c.moneda)} por acreditar.`;
     if (!sustento.trim()) return "Explica el motivo: va impreso en la nota y en el XML para SUNAT.";
   };
 
@@ -212,7 +212,7 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
             <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
               <div className="relative w-52">
                 <span className="monto pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-texto-suave">
-                  S/
+                  {MONEDAS[c.moneda].simbolo}
                 </span>
                 <input
                   id={`${idBase}-global`}
@@ -224,8 +224,8 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
                 />
               </div>
               <p className="pb-2 text-sm text-texto-suave">
-                Quedan <span className="monto font-semibold text-texto">{formatoSoles(saldo)}</span> por acreditar
-                {saldo !== c.total && <> de {formatoSoles(c.total)}</>}
+                Quedan <span className="monto font-semibold text-texto">{formatoMonto(saldo, c.moneda)}</span> por acreditar
+                {saldo !== c.total && <> de {formatoMonto(c.total, c.moneda)}</>}
                 {importeValido(importeEscrito) && importeEscrito < saldo && (
                   <>; el descuento es el {((importeEscrito / saldo) * 100).toFixed(1)} % de eso</>
                 )}
@@ -249,7 +249,7 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
                       <>
                         <th className="text-right">Cobrado</th>
                         {tieneNotas && <th className="text-right">Queda</th>}
-                        <th className="w-36 text-right">Descuento (S/)</th>
+                        <th className="w-36 text-right">Descuento ({MONEDAS[c.moneda].simbolo})</th>
                       </>
                     ) : (
                       <>
@@ -270,26 +270,26 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
                         <td className="min-w-44">
                           {l.descripcion}
                           <span className="block text-[13px] text-texto-suave">
-                            {l.codigo}, {formatoSoles(l.precioUnitario)} c/u
+                            {l.codigo}, {formatoMonto(l.precioUnitario, c.moneda)} c/u
                           </span>
                         </td>
                         {descuentoItem ? (
                           <>
                             <td className="monto text-right whitespace-nowrap">
-                              {formatoSoles(redondear(l.valorVenta + l.igv))}
+                              {formatoMonto(redondear(l.valorVenta + l.igv), c.moneda)}
                               <span className="block text-[13px] text-texto-suave">
                                 {l.cantidad} {UNIDADES[l.unidadMedida] ?? l.unidadMedida}
                               </span>
                             </td>
                             {tieneNotas && (
-                              <td className="monto text-right whitespace-nowrap text-numeradora">{formatoSoles(f.queda)}</td>
+                              <td className="monto text-right whitespace-nowrap text-numeradora">{formatoMonto(f.queda, c.moneda)}</td>
                             )}
                             <td className="text-right">
                               {agotada ? (
                                 <span className="text-sm">Acreditado</span>
                               ) : (
                                 <input
-                                  aria-label={`Descuento para ${l.descripcion}, en soles con IGV`}
+                                  aria-label={`Descuento para ${l.descripcion}, en ${MONEDAS[c.moneda].nombre.toLowerCase()} con IGV`}
                                   className="campo monto text-right"
                                   inputMode="decimal"
                                   placeholder="0.00"
@@ -337,7 +337,7 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
                           </>
                         )}
                         <td className="monto text-right whitespace-nowrap font-semibold">
-                          {f.importe > 0 ? formatoSoles(f.importe) : "—"}
+                          {f.importe > 0 ? formatoMonto(f.importe, c.moneda) : "—"}
                         </td>
                       </tr>
                     );
@@ -389,26 +389,26 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
           <dl className="monto space-y-1.5 text-sm">
             <div className="flex justify-between text-texto-suave">
               <dt>Op. gravada</dt>
-              <dd>{formatoSoles(calculo.gravado)}</dd>
+              <dd>{formatoMonto(calculo.gravado, c.moneda)}</dd>
             </div>
             {calculo.inafecto > 0 && (
               <div className="flex justify-between text-texto-suave">
                 <dt>Op. inafecta</dt>
-                <dd>{formatoSoles(calculo.inafecto)}</dd>
+                <dd>{formatoMonto(calculo.inafecto, c.moneda)}</dd>
               </div>
             )}
             <div className="flex justify-between text-texto-suave">
               <dt>IGV (18%)</dt>
-              <dd>{formatoSoles(calculo.igv)}</dd>
+              <dd>{formatoMonto(calculo.igv, c.moneda)}</dd>
             </div>
             <div className="flex justify-between border-t-[3px] border-double border-renglon pt-2 text-xl font-bold text-texto">
               <dt>Crédito</dt>
-              <dd className="total-final text-numeradora">{formatoCredito(calculo.total)}</dd>
+              <dd className="total-final text-numeradora">{formatoCredito(calculo.total, c.moneda)}</dd>
             </div>
           </dl>
           {tieneNotas && (
             <p className="text-[13px] text-texto-suave">
-              De {c.numero} quedan <span className="monto">{formatoSoles(saldo)}</span> por acreditar.
+              De {c.numero} quedan <span className="monto">{formatoMonto(saldo, c.moneda)}</span> por acreditar.
             </p>
           )}
 

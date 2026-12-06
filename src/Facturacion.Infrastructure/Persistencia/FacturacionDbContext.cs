@@ -101,6 +101,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.HasIndex(x => x.Codigo).IsUnique();
             e.Property(x => x.UnidadMedida).HasMaxLength(3);
             e.Property(x => x.ValorUnitario).HasPrecision(12, 4);
+            e.Property(x => x.Moneda).HasMaxLength(3).IsFixedLength().HasDefaultValue(Monedas.Soles);
             e.Ignore(x => x.PrecioUnitario);
         });
 

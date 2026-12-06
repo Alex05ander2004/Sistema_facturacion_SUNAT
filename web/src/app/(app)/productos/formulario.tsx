@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { crearProducto, type Resultado } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
-import { formatoSoles, redondear, TASA_IGV } from "@/lib/formato";
+import { formatoMonto, MONEDAS, type Moneda, redondear, TASA_IGV } from "@/lib/formato";
 
 /**
  * Se pide el precio que ve el cliente (con IGV) porque es como piensa un negocio;
@@ -11,9 +11,13 @@ import { formatoSoles, redondear, TASA_IGV } from "@/lib/formato";
  */
 export function FormularioProducto() {
   const [precio, setPrecio] = useState("");
+  const [moneda, setMoneda] = useState<Moneda>("PEN");
   const [estado, accion, guardando] = useActionState(async (previo: Resultado, datos: FormData) => {
     const r = await crearProducto(previo, datos);
-    if (r?.ok) setPrecio("");
+    if (r?.ok) {
+      setPrecio("");
+      setMoneda("PEN");
+    }
     return r;
   }, undefined);
   const v = estado?.valores ?? {};
@@ -51,6 +55,32 @@ export function FormularioProducto() {
         </label>
         <input id="descripcion" name="descripcion" className="campo" required defaultValue={v.descripcion} />
       </div>
+      <fieldset>
+        <legend className="etiqueta">Se vende en</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {(Object.keys(MONEDAS) as Moneda[]).map((m) => (
+            <label
+              key={m}
+              className={`cursor-pointer rounded-[4px] border px-3 py-2 text-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-sello ${
+                moneda === m
+                  ? "border-tinta bg-tinta/5 font-semibold text-texto shadow-[inset_3px_0_0_var(--color-sello)]"
+                  : "border-renglon text-texto-suave hover:border-tinta/50"
+              }`}
+            >
+              <input
+                type="radio"
+                name="moneda"
+                value={m}
+                checked={moneda === m}
+                onChange={() => setMoneda(m)}
+                className="sr-only"
+              />
+              <span className="monto">{MONEDAS[m].simbolo}</span> {MONEDAS[m].nombre}
+            </label>
+          ))}
+        </div>
+        <p className="ayuda">Un comprobante va en una sola moneda: solo lleva productos de esa moneda.</p>
+      </fieldset>
       <div>
         <label htmlFor="precio" className="etiqueta">
           Precio de venta (con IGV)
@@ -67,10 +97,13 @@ export function FormularioProducto() {
         <input type="hidden" name="valorUnitario" value={valorUnitario || ""} />
         {valorUnitario > 0 && (
           <p className="mt-1.5 text-[13px] text-texto-suave">
-            Valor sin IGV: <span className="monto">S/ {valorUnitario.toFixed(4)}</span>
+            Valor sin IGV:{" "}
+            <span className="monto">
+              {MONEDAS[moneda].simbolo} {valorUnitario.toFixed(4)}
+            </span>
             {precioResultante !== redondear(precioNumero) && (
               <span className="block text-pendiente">
-                Por redondeo, el precio quedará en {formatoSoles(precioResultante)}.
+                Por redondeo, el precio quedará en {formatoMonto(precioResultante, moneda)}.
               </span>
             )}
           </p>

@@ -5,7 +5,7 @@ import { useId, useMemo, useState, useTransition } from "react";
 import { emitirComprobante } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
 import type { Cliente, Producto, Serie } from "@/lib/api";
-import { formatoSoles, redondear, TASA_IGV, TIPOS_DOCUMENTO, UNIDADES } from "@/lib/formato";
+import { formatoMonto, MONEDAS, type Moneda, redondear, TASA_IGV, TIPOS_DOCUMENTO, UNIDADES } from "@/lib/formato";
 
 /** Desde este total una boleta debe identificar al comprador (igual que el backend). */
 const LIMITE_BOLETA_SIN_DOCUMENTO = 700;
@@ -29,6 +29,10 @@ export function FormularioEmision({
   const [serie, setSerie] = useState(series[0]?.codigo ?? "");
   const [clienteId, setClienteId] = useState<number | "">("");
   const [lineas, setLineas] = useState<Linea[]>([{ clave: 0, productoId: "", cantidad: "1" }]);
+  // La moneda del comprobante es la de sus productos: solo se ofrecen los de la moneda elegida.
+  const [moneda, setMoneda] = useState<Moneda>("PEN");
+  const monedasConProductos = (Object.keys(MONEDAS) as Moneda[]).filter((m) => productos.some((p) => p.moneda === m));
+  const productosDeLaMoneda = productos.filter((p) => p.moneda === moneda);
   const [enviarAhora, setEnviarAhora] = useState(true);
   const [error, setError] = useState<string>();
   const [emitiendo, iniciar] = useTransition();
@@ -51,8 +55,23 @@ export function FormularioEmision({
     return { filas, gravado, igv, total: redondear(gravado + igv) };
   }, [lineas, productos]);
 
+  // El límite es en soles y el sistema no lleva tipo de cambio: en dólares la boleta siempre identifica al comprador.
   const boletaSinDocumentoExcedida =
-    !esFactura && cliente?.tipoDocumento === "SinDocumento" && calculo.total > LIMITE_BOLETA_SIN_DOCUMENTO;
+    !esFactura &&
+    cliente?.tipoDocumento === "SinDocumento" &&
+    (moneda !== "PEN" || calculo.total > LIMITE_BOLETA_SIN_DOCUMENTO);
+  const avisoBoleta =
+    moneda === "PEN"
+      ? `Una boleta mayor a S/ ${LIMITE_BOLETA_SIN_DOCUMENTO} debe identificar al comprador con DNI o RUC.`
+      : `Una boleta en dólares debe identificar al comprador con DNI o RUC: el límite es de S/ ${LIMITE_BOLETA_SIN_DOCUMENTO} y el sistema no lleva tipo de cambio.`;
+
+  const cambiarMoneda = (nueva: Moneda) => {
+    setMoneda(nueva);
+    // Las líneas con productos de la otra moneda se vacían; no se mezclan monedas.
+    setLineas((ls) =>
+      ls.map((l) => (productos.find((p) => p.id === l.productoId)?.moneda === nueva ? l : { ...l, productoId: "" })),
+    );
+  };
 
   const cambiarSerie = (codigo: string) => {
     setSerie(codigo);
@@ -68,8 +87,7 @@ export function FormularioEmision({
     if (!cliente) return esFactura ? "Elige un cliente con RUC." : "Elige un cliente.";
     if (calculo.filas.some((f) => !f.producto)) return "Cada línea debe tener un producto.";
     if (calculo.filas.some((f) => !(f.cantidad > 0))) return "Las cantidades deben ser mayores que cero.";
-    if (boletaSinDocumentoExcedida)
-      return `Una boleta mayor a S/ ${LIMITE_BOLETA_SIN_DOCUMENTO} debe identificar al comprador con DNI o RUC.`;
+    if (boletaSinDocumentoExcedida) return avisoBoleta;
   };
 
   const emitir = (e: React.FormEvent) => {
@@ -150,8 +168,36 @@ export function FormularioEmision({
         </section>
 
         <section className="tarjeta overflow-x-auto">
-          <div className="flex items-center justify-between border-b border-renglon px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-renglon px-5 py-3">
             <h2 className="font-bold text-texto">Productos</h2>
+            {monedasConProductos.length > 1 && (
+              <fieldset className="flex items-center gap-2 text-sm">
+                <legend className="sr-only">Moneda del comprobante</legend>
+                <span className="text-texto-suave" aria-hidden>
+                  Se cobra en
+                </span>
+                <span className="inline-flex rounded-[4px] border border-renglon p-0.5">
+                  {monedasConProductos.map((m) => (
+                    <label
+                      key={m}
+                      className={`cursor-pointer rounded-[3px] px-2.5 py-1 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-sello ${
+                        moneda === m ? "bg-tinta font-semibold text-hoja" : "text-texto-suave hover:text-texto"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="moneda"
+                        value={m}
+                        checked={moneda === m}
+                        onChange={() => cambiarMoneda(m)}
+                        className="sr-only"
+                      />
+                      <span className="monto">{MONEDAS[m].simbolo}</span> {MONEDAS[m].nombre.toLowerCase()}
+                    </label>
+                  ))}
+                </span>
+              </fieldset>
+            )}
             <Link href="/productos" className="enlace text-sm">
               Registrar producto
             </Link>
@@ -181,7 +227,7 @@ export function FormularioEmision({
                         onChange={(e) => actualizar(l.clave, { productoId: e.target.value ? Number(e.target.value) : "" })}
                       >
                         <option value="">Elige un producto…</option>
-                        {productos.map((p) => (
+                        {productosDeLaMoneda.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.descripcion} ({p.codigo})
                           </option>
@@ -205,10 +251,10 @@ export function FormularioEmision({
                       )}
                     </td>
                     <td className="monto text-right whitespace-nowrap text-texto-suave">
-                      {fila.producto ? formatoSoles(fila.producto.precioUnitario) : "—"}
+                      {fila.producto ? formatoMonto(fila.producto.precioUnitario, moneda) : "—"}
                     </td>
                     <td className="monto text-right whitespace-nowrap font-semibold">
-                      {fila.valorVenta ? formatoSoles(fila.valorVenta + fila.igv) : "—"}
+                      {fila.valorVenta ? formatoMonto(fila.valorVenta + fila.igv, moneda) : "—"}
                     </td>
                     <td className="text-center">
                       <button
@@ -246,23 +292,19 @@ export function FormularioEmision({
           <dl className="monto space-y-1.5 text-sm">
             <div className="flex justify-between text-texto-suave">
               <dt>Op. gravada</dt>
-              <dd>{formatoSoles(calculo.gravado)}</dd>
+              <dd>{formatoMonto(calculo.gravado, moneda)}</dd>
             </div>
             <div className="flex justify-between text-texto-suave">
               <dt>IGV (18%)</dt>
-              <dd>{formatoSoles(calculo.igv)}</dd>
+              <dd>{formatoMonto(calculo.igv, moneda)}</dd>
             </div>
             <div className="flex justify-between border-t-[3px] border-double border-renglon pt-2 text-xl font-bold text-texto">
               <dt>Total</dt>
-              <dd className="total-final">{formatoSoles(calculo.total)}</dd>
+              <dd className="total-final">{formatoMonto(calculo.total, moneda)}</dd>
             </div>
           </dl>
 
-          {boletaSinDocumentoExcedida && (
-            <Aviso>
-              Una boleta mayor a S/ {LIMITE_BOLETA_SIN_DOCUMENTO} debe identificar al comprador con DNI o RUC.
-            </Aviso>
-          )}
+          {boletaSinDocumentoExcedida && <Aviso>{avisoBoleta}</Aviso>}
 
           <label className="flex items-start gap-2 text-sm text-texto">
             <input

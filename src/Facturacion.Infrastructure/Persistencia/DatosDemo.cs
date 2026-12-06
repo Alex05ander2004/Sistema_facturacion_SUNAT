@@ -37,7 +37,8 @@ public static class DatosDemo
         db.Productos.AddRange(
             Producto.Crear("CAF-001", "Café americano", Catalogos.UnidadBienes, 6.7797m),
             Producto.Crear("SAN-001", "Sándwich de pollo", Catalogos.UnidadBienes, 11.0169m),
-            Producto.Crear("SRV-001", "Servicio de catering por hora", Catalogos.UnidadServicios, 84.7458m));
+            Producto.Crear("SRV-001", "Servicio de catering por hora", Catalogos.UnidadServicios, 84.7458m),
+            Producto.Crear("LIC-001", "Licencia anual de software", Catalogos.UnidadServicios, 84.7458m, Monedas.Dolares));
 
         db.Clientes.AddRange(
             Cliente.Crear(TipoDocumentoIdentidad.Ruc, "20000000002", "CLIENTE DEMO E.I.R.L.", "AV. EJEMPLO 456, AREQUIPA"),

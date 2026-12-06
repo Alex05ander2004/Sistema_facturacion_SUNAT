@@ -98,7 +98,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
             {
                 col.Spacing(2);
                 Campo(col, "Fecha de emisión", c.FechaEmision.ToString("dd/MM/yyyy", Inv));
-                Campo(col, "Moneda", c.Moneda == "PEN" ? "Soles" : c.Moneda);
+                Campo(col, "Moneda", Monedas.Nombre(c.Moneda));
                 if (c.Tipo == TipoComprobante.Factura)
                     Campo(col, "Forma de pago", "Contado");
             });
@@ -173,7 +173,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
         row.RelativeItem().PaddingRight(16).AlignBottom().Text(t =>
         {
             t.Span("SON: ").SemiBold();
-            t.Span(MontoEnLetras.Convertir(c.Total));
+            t.Span(MontoEnLetras.Convertir(c.Total, Monedas.EnLetras(c.Moneda)));
         });
 
         row.ConstantItem(200).Border(1).BorderColor(ColorBorde).Column(col =>
@@ -184,7 +184,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 fila.Row(r =>
                 {
                     var izq = r.RelativeItem().Text(etiqueta);
-                    var der = r.AutoItem().Text($"S/ {Monto(valor)}");
+                    var der = r.AutoItem().Text($"{Monedas.Simbolo(c.Moneda)} {Monto(valor)}");
                     if (total) { izq.Bold(); der.Bold(); }
                 });
             }

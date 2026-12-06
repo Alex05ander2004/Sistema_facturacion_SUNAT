@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import type { Moneda } from "./formato";
 import { COOKIE_SESION, type Rol } from "./token";
 
 /**
@@ -58,6 +59,8 @@ export interface Producto {
   unidadMedida: string;
   valorUnitario: number;
   precioUnitario: number;
+  /** PEN o USD: un comprobante solo lleva productos de una moneda. */
+  moneda: Moneda;
 }
 
 export interface ComprobanteResumen {
@@ -70,6 +73,7 @@ export interface ComprobanteResumen {
   estado: EstadoSunat;
   /** En una nota de crédito: número del comprobante que modifica. */
   referencia: string | null;
+  moneda: Moneda;
 }
 
 export interface LineaDetalle {
@@ -118,7 +122,7 @@ export interface ComprobanteDetalle {
   tipo: TipoComprobante;
   numero: string;
   fechaEmision: string;
-  moneda: string;
+  moneda: Moneda;
   clienteTipoDocumento: TipoDocumento;
   clienteNumeroDocumento: string;
   clienteRazonSocial: string;
@@ -290,6 +294,6 @@ export const api = {
   procesarBaja: (id: number) => pedir<BajaDetalle>(`/api/bajas/${id}/procesar`, { method: "POST" }),
   crearCliente: (cuerpo: Omit<Cliente, "id">) =>
     pedir<Cliente>("/api/clientes", { method: "POST", body: JSON.stringify(cuerpo) }),
-  crearProducto: (cuerpo: { codigo: string; descripcion: string; unidadMedida: string; valorUnitario: number }) =>
+  crearProducto: (cuerpo: { codigo: string; descripcion: string; unidadMedida: string; valorUnitario: number; moneda: Moneda }) =>
     pedir<Producto>("/api/productos", { method: "POST", body: JSON.stringify(cuerpo) }),
 };

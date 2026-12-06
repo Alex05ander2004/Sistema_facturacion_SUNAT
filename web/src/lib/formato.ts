@@ -2,9 +2,19 @@
 
 export type Estado = "Pendiente" | "Aceptado" | "Rechazado" | "Error" | "Anulado";
 
-const soles = new Intl.NumberFormat("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const numeros = new Intl.NumberFormat("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export const formatoSoles = (monto: number) => `S/ ${soles.format(monto)}`;
+/** Monedas que maneja el sistema (catálogo 02 de SUNAT). */
+export const MONEDAS = {
+  PEN: { simbolo: "S/", nombre: "Soles" },
+  USD: { simbolo: "US$", nombre: "Dólares" },
+} as const;
+
+export type Moneda = keyof typeof MONEDAS;
+
+/** Importe con el símbolo de su moneda: S/ 1,234.50 o US$ 1,234.50. Sin moneda, soles. */
+export const formatoMonto = (monto: number, moneda: string = "PEN") =>
+  `${MONEDAS[moneda as Moneda]?.simbolo ?? moneda} ${numeros.format(monto)}`;
 
 /** "2026-12-04" → "04/12/2026", sin pasar por Date para no correr el día por la zona horaria. */
 export const formatoFecha = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
@@ -127,7 +137,7 @@ export const MOTIVOS_DEBITO = {
  * Un crédito se anota en rojo y entre paréntesis, como en los libros contables:
  * resta del comprobante que modifica.
  */
-export const formatoCredito = (monto: number) => `(${formatoSoles(monto)})`;
+export const formatoCredito = (monto: number, moneda: string = "PEN") => `(${formatoMonto(monto, moneda)})`;
 
 export const UNIDADES: Record<string, string> = { NIU: "Unidad", ZZ: "Servicio" };
 

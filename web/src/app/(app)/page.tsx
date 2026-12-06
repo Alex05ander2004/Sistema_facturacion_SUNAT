@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Cargando, EstadoSunat, Encabezado } from "@/components/ui";
 import { api, type EstadoSunat as Estado } from "@/lib/api";
-import { ESTADOS, formatoCredito, formatoFecha, formatoSoles, TIPOS_COMPROBANTE } from "@/lib/formato";
+import { ESTADOS, formatoCredito, formatoFecha, formatoMonto, TIPOS_COMPROBANTE } from "@/lib/formato";
 
 const TAMANO = 20;
 const FILTROS: (Estado | undefined)[] = [undefined, "Pendiente", "Aceptado", "Rechazado", "Error", "Anulado"];
@@ -105,15 +105,15 @@ async function Lista({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                   {c.estado === "Anulado" ? (
                     <td className="monto text-right whitespace-nowrap text-texto-suave line-through">
                       <span className="sr-only">Dado de baja, era </span>
-                      {c.tipo === "NotaCredito" ? formatoCredito(c.total) : formatoSoles(c.total)}
+                      {c.tipo === "NotaCredito" ? formatoCredito(c.total, c.moneda) : formatoMonto(c.total, c.moneda)}
                     </td>
                   ) : c.tipo === "NotaCredito" ? (
                     <td className="monto text-right font-semibold whitespace-nowrap text-numeradora">
                       <span className="sr-only">Crédito de </span>
-                      {formatoCredito(c.total)}
+                      {formatoCredito(c.total, c.moneda)}
                     </td>
                   ) : (
-                    <td className="monto text-right font-semibold whitespace-nowrap">{formatoSoles(c.total)}</td>
+                    <td className="monto text-right font-semibold whitespace-nowrap">{formatoMonto(c.total, c.moneda)}</td>
                   )}
                   <td>
                     <EstadoSunat estado={c.estado} />

@@ -56,7 +56,7 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota-deb
       ) : !serie ? (
         <Aviso>No hay una serie de notas de débito que empiece con {c.numero[0]}.</Aviso>
       ) : (
-        <FormularioNotaDebito comprobanteId={c.id} serie={serie} />
+        <FormularioNotaDebito comprobanteId={c.id} serie={serie} moneda={c.moneda} />
       )}
     </>
   );

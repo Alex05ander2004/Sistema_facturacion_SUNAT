@@ -166,7 +166,7 @@ public readonly record struct Acreditado(decimal Cantidad, decimal ValorVenta, d
 /// </summary>
 public sealed class Comprobante
 {
-    /// <summary>Desde este total, una boleta debe identificar al comprador.</summary>
+    /// <summary>Desde este total en soles, una boleta debe identificar al comprador.</summary>
     public const decimal LimiteBoletaSinDocumento = 700m;
 
     public int Id { get; private set; }
@@ -248,11 +248,19 @@ public sealed class Comprobante
         if (serie.Tipo == TipoComprobante.Factura && cliente.TipoDocumento != TipoDocumentoIdentidad.Ruc)
             throw new DomainException("Una factura solo puede emitirse a un cliente con RUC.");
 
+        // La moneda del comprobante es la de sus productos: no se mezclan soles y dólares.
+        var monedas = items.Select(i => i.Producto.Moneda).Distinct().ToList();
+        if (monedas.Count > 1)
+            throw new DomainException(
+                "Un comprobante va en una sola moneda: no mezcles productos en soles y en dólares. Emite uno por cada moneda.");
+        var moneda = monedas[0];
+
         var comprobante = new Comprobante
         {
             Tipo = serie.Tipo,
             Serie = serie.Codigo,
             FechaEmision = fechaEmision,
+            Moneda = moneda,
             ClienteTipoDocumento = cliente.TipoDocumento,
             ClienteNumeroDocumento = cliente.NumeroDocumento,
             ClienteRazonSocial = cliente.RazonSocial,
@@ -265,11 +273,18 @@ public sealed class Comprobante
 
         comprobante.SumarTotales();
 
-        if (serie.Tipo == TipoComprobante.Boleta
-            && cliente.TipoDocumento == TipoDocumentoIdentidad.SinDocumento
-            && comprobante.Total > LimiteBoletaSinDocumento)
-            throw new DomainException(
-                $"Una boleta mayor a S/ {LimiteBoletaSinDocumento:0} debe identificar al comprador con DNI o RUC.");
+        if (serie.Tipo == TipoComprobante.Boleta && cliente.TipoDocumento == TipoDocumentoIdentidad.SinDocumento)
+        {
+            if (moneda == Monedas.Soles && comprobante.Total > LimiteBoletaSinDocumento)
+                throw new DomainException(
+                    $"Una boleta mayor a S/ {LimiteBoletaSinDocumento:0} debe identificar al comprador con DNI o RUC.");
+            // El límite es en soles y el sistema no guarda tipo de cambio: no puede saber si una boleta
+            // en dólares lo pasa. Se pide identificar siempre al comprador, que es lo seguro.
+            if (moneda != Monedas.Soles)
+                throw new DomainException(
+                    "Una boleta en dólares debe identificar al comprador con DNI o RUC: el límite para no hacerlo "
+                    + $"es de S/ {LimiteBoletaSinDocumento:0} y el sistema no lleva tipo de cambio.");
+        }
 
         // El correlativo se toma al final, para no consumir números si algo falla.
         comprobante.Correlativo = serie.SiguienteCorrelativo();
@@ -351,7 +366,7 @@ public sealed class Comprobante
             if (importe >= saldo)
                 throw new DomainException(saldo <= 0
                     ? $"{original.Numero} ya fue acreditado por completo."
-                    : $"El descuento debe ser menor que lo que queda de {original.Numero} ({Montos.Soles(saldo)}). "
+                    : $"El descuento debe ser menor que lo que queda de {original.Numero} ({Montos.Formato(saldo, original.Moneda)}). "
                       + "Para acreditarlo todo, anula la operación o devuelve lo que falta.");
             nota._lineas.Add(ComprobanteLinea.Descuento(1, $"Descuento global sobre {original.Numero}", importe, afectaciones[0], null));
         }
@@ -372,7 +387,7 @@ public sealed class Comprobante
                 if (importe >= queda)
                     throw new DomainException(queda <= 0
                         ? $"{linea.CodigoProducto} ya fue acreditado por completo."
-                        : $"El descuento de {linea.CodigoProducto} debe ser menor que lo que queda de la línea ({Montos.Soles(queda)}). "
+                        : $"El descuento de {linea.CodigoProducto} debe ser menor que lo que queda de la línea ({Montos.Formato(queda, original.Moneda)}). "
                           + "Para acreditarla entera, devuélvela.");
                 nota._lineas.Add(ComprobanteLinea.Descuento(orden++, $"Descuento: {linea.Descripcion}", importe, linea.Afectacion, linea));
             }
@@ -411,7 +426,7 @@ public sealed class Comprobante
                 if (acreditada.ValorVenta + acreditada.Igv > linea.ValorVenta + linea.Igv - previo.Importe)
                     throw new DomainException(
                         $"{linea.CodigoProducto} tuvo un descuento: devolver {cantidad:0.####} a precio completo supera lo que queda de la línea "
-                        + $"({Montos.Soles(linea.ValorVenta + linea.Igv - previo.Importe)}). Devuelve todo lo que falta, que acredita solo ese saldo.");
+                        + $"({Montos.Formato(linea.ValorVenta + linea.Igv - previo.Importe, original.Moneda)}). Devuelve todo lo que falta, que acredita solo ese saldo.");
                 if (acreditada.ValorVenta + acreditada.Igv <= 0)
                     throw new DomainException($"De {linea.CodigoProducto} ya no queda importe por acreditar.");
                 nota._lineas.Add(acreditada);
@@ -421,7 +436,7 @@ public sealed class Comprobante
         nota.SumarTotales();
         if (nota.Total > saldo)
             throw new DomainException(
-                $"La nota acredita {Montos.Soles(nota.Total)} y de {original.Numero} solo quedan {Montos.Soles(saldo)} por acreditar.");
+                $"La nota acredita {Montos.Formato(nota.Total, original.Moneda)} y de {original.Numero} solo quedan {Montos.Formato(saldo, original.Moneda)} por acreditar.");
         nota.Correlativo = serie.SiguienteCorrelativo();
         return nota;
     }

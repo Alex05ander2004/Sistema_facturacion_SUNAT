@@ -50,7 +50,7 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
                 : new XElement(Cbc + "InvoiceTypeCode",
                     new XAttribute("listID", Catalogos.TipoOperacionVentaInterna), c.Tipo.Codigo()),
             new XElement(Cbc + "Note",
-                new XAttribute("languageLocaleID", "1000"), new XCData(MontoEnLetras.Convertir(c.Total))),
+                new XAttribute("languageLocaleID", "1000"), new XCData(MontoEnLetras.Convertir(c.Total, Monedas.EnLetras(c.Moneda)))),
             new XElement(Cbc + "DocumentCurrencyCode", moneda),
 
             esNota ? ReferenciaNota(c) : null,

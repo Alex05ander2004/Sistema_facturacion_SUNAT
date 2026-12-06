@@ -9,7 +9,7 @@ import {
   formatoCredito,
   formatoFecha,
   formatoFechaHora,
-  formatoSoles,
+  formatoMonto,
   hoyEnLima,
   redondear,
   TIPOS_COMPROBANTE,
@@ -123,18 +123,19 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
                         {l.acreditado > 0 ? (l.acreditado === l.cantidad ? "Todo" : l.acreditado) : "—"}
                       </td>
                     )}
-                    <td className="monto text-right whitespace-nowrap">{formatoSoles(l.precioUnitario)}</td>
-                    <td className="monto text-right whitespace-nowrap">{formatoSoles(l.valorVenta)}</td>
-                    <td className="monto text-right whitespace-nowrap">{formatoSoles(l.igv)}</td>
+                    <td className="monto text-right whitespace-nowrap">{formatoMonto(l.precioUnitario, c.moneda)}</td>
+                    <td className="monto text-right whitespace-nowrap">{formatoMonto(l.valorVenta, c.moneda)}</td>
+                    <td className="monto text-right whitespace-nowrap">{formatoMonto(l.igv, c.moneda)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <dl className="monto ml-auto w-72 space-y-1.5 border-t-[3px] border-double border-renglon px-4 py-3">
-              <Total etiqueta="Op. gravada" valor={c.totalGravado} />
-              {c.totalInafecto > 0 && <Total etiqueta="Op. inafecta" valor={c.totalInafecto} />}
-              <Total etiqueta="IGV (18%)" valor={c.totalIgv} />
+              <Total moneda={c.moneda} etiqueta="Op. gravada" valor={c.totalGravado} />
+              {c.totalInafecto > 0 && <Total moneda={c.moneda} etiqueta="Op. inafecta" valor={c.totalInafecto} />}
+              <Total moneda={c.moneda} etiqueta="IGV (18%)" valor={c.totalIgv} />
               <Total
+                moneda={c.moneda}
                 etiqueta={esCredito ? "Importe acreditado" : c.tipo === "NotaDebito" ? "Importe a cobrar" : "Importe total"}
                 valor={c.total}
                 fuerte
@@ -228,9 +229,11 @@ function Total({
   valor,
   fuerte = false,
   credito = false,
+  moneda,
 }: {
   etiqueta: string;
   valor: number;
+  moneda: string;
   fuerte?: boolean;
   credito?: boolean;
 }) {
@@ -238,7 +241,7 @@ function Total({
     <div className={`flex justify-between ${fuerte ? "pt-1.5 text-[17px] font-bold text-texto" : "text-texto-suave"}`}>
       <dt>{etiqueta}</dt>
       <dd className={`${fuerte ? "total-final" : ""} ${credito ? "text-numeradora" : ""}`}>
-        {credito ? formatoCredito(valor) : formatoSoles(valor)}
+        {credito ? formatoCredito(valor, moneda) : formatoMonto(valor, moneda)}
       </dd>
     </div>
   );
@@ -295,7 +298,7 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
         <dl className="monto space-y-2 text-[15px]">
           <div className="flex justify-between text-texto-suave">
             <dt>{TIPOS_COMPROBANTE[c.tipo].corto}</dt>
-            <dd>{formatoSoles(c.total)}</dd>
+            <dd>{formatoMonto(c.total, c.moneda)}</dd>
           </div>
           {c.notas.map((n) => {
             const credito = n.tipo === "NotaCredito";
@@ -320,14 +323,14 @@ function Notas({ c }: { c: ComprobanteDetalle }) {
                   }
                 >
                   <span className="sr-only">{credito ? "Resta " : "Suma "}</span>
-                  {credito ? formatoCredito(n.total) : `+ ${formatoSoles(n.total)}`}
+                  {credito ? formatoCredito(n.total, c.moneda) : `+ ${formatoMonto(n.total, c.moneda)}`}
                 </dd>
               </div>
             );
           })}
           <div className="flex justify-between border-t border-renglon pt-2 font-bold text-texto">
             <dt>Saldo</dt>
-            <dd className="total-final">{formatoSoles(saldo)}</dd>
+            <dd className="total-final">{formatoMonto(saldo, c.moneda)}</dd>
           </div>
         </dl>
       )}
