@@ -28,7 +28,11 @@ export type EstadoSunat = "Pendiente" | "Aceptado" | "Rechazado" | "Error" | "An
 /** Estado de una comunicación de baja: se envía, SUNAT da un ticket y luego responde. */
 export type EstadoBaja = "Pendiente" | "EnProceso" | "Aceptada" | "Rechazada" | "Error";
 
+/** Cómo se informan a SUNAT las boletas y sus notas: una por una o en el resumen diario. */
+export type ModoEnvioBoletas = "Individual" | "ResumenDiario";
+
 export interface Emisor {
+  envioBoletas: ModoEnvioBoletas;
   ruc: string;
   razonSocial: string;
   nombreComercial: string;
@@ -155,6 +159,54 @@ export interface ComprobanteDetalle {
   bajaEnCurso: boolean;
   /** Comunicaciones de baja, la más reciente primero. */
   bajas: BajaDetalle[];
+  /** Se informa en el resumen diario de su fecha, no por su cuenta. */
+  porResumen: boolean;
+  /** Va en un resumen diario que SUNAT aún no resuelve. */
+  resumenEnCurso: boolean;
+  /** Resúmenes diarios que lo informaron o intentaron, el más reciente primero. */
+  resumenes: { id: number; identificador: string; fecha: string; estado: EstadoBaja }[];
+}
+
+/** Resumen diario (RC-AAAAMMDD-N) que informa boletas y notas de una fecha de emisión. */
+export interface ResumenDetalle {
+  id: number;
+  identificador: string;
+  /** Fecha en que se generó. */
+  fecha: string;
+  /** Fecha de emisión de los comprobantes que informa. */
+  fechaEmision: string;
+  estado: EstadoBaja;
+  ticket: string | null;
+  codigo: string | null;
+  descripcion: string | null;
+  observaciones: string[];
+  tieneCdr: boolean;
+  intentos: number;
+  proximoIntento: string | null;
+  fechaRespuesta: string | null;
+  lineas: { orden: number; comprobanteId: number; tipo: TipoComprobante; numero: string; moneda: Moneda; total: number }[];
+}
+
+export interface ResumenFila {
+  id: number;
+  identificador: string;
+  fecha: string;
+  fechaEmision: string;
+  estado: EstadoBaja;
+  comprobantes: number;
+  codigo: string | null;
+  descripcion: string | null;
+}
+
+/** Boletas y notas de una fecha que aún no se informan. */
+export interface FechaPorInformar {
+  fechaEmision: string;
+  pendientes: number;
+  /** Su resumen no se completó: se pueden volver a informar. */
+  enError: number;
+  /** Último día para informarlas. */
+  fechaLimite: string;
+  totales: { moneda: Moneda; total: number }[];
 }
 
 /** Baja de un comprobante: comunicación de baja (RA-AAAAMMDD-N) o resumen diario (RC-AAAAMMDD-N). */
@@ -295,6 +347,14 @@ export const api = {
   darDeBaja: (id: number, motivo: string) =>
     pedir<BajaDetalle>(`/api/comprobantes/${id}/baja`, { method: "POST", body: JSON.stringify({ motivo }) }),
   procesarBaja: (id: number) => pedir<BajaDetalle>(`/api/bajas/${id}/procesar`, { method: "POST" }),
+  cambiarEnvioBoletas: (modo: ModoEnvioBoletas) =>
+    pedir<Emisor>("/api/emisor/envio-boletas", { method: "PUT", body: JSON.stringify({ modo }) }),
+  resumenes: (pagina: number, tamano: number) => pedir<ResumenFila[]>(`/api/resumenes?pagina=${pagina}&tamano=${tamano}`),
+  porInformar: () => pedir<FechaPorInformar[]>("/api/resumenes/por-informar"),
+  resumen: (id: number) => pedir<ResumenDetalle>(`/api/resumenes/${id}`),
+  informarResumen: (fechaEmision: string) =>
+    pedir<ResumenDetalle>("/api/resumenes", { method: "POST", body: JSON.stringify({ fechaEmision }) }),
+  procesarResumen: (id: number) => pedir<ResumenDetalle>(`/api/resumenes/${id}/procesar`, { method: "POST" }),
   crearCliente: (cuerpo: Omit<Cliente, "id">) =>
     pedir<Cliente>("/api/clientes", { method: "POST", body: JSON.stringify(cuerpo) }),
   crearProducto: (cuerpo: { codigo: string; descripcion: string; unidadMedida: string; valorUnitario: number; moneda: Moneda; afectacion: Afectacion }) =>

@@ -8,7 +8,8 @@ namespace Facturacion.Infrastructure.Ubl;
 /// <summary>
 /// Arma el XML de una baja. A diferencia de los comprobantes, sigue esquemas propios de SUNAT sobre UBL 2.0:
 /// VoidedDocuments (RA, CustomizationID 1.0) para facturas y sus notas, y SummaryDocuments (RC,
-/// CustomizationID 1.1) con estado 3 para boletas y sus notas.
+/// CustomizationID 1.1) con estado 3 para boletas y sus notas. El mismo SummaryDocuments, con estado 1,
+/// informa boletas y notas cuando la empresa las envía por resumen diario.
 /// </summary>
 public sealed class GeneradorXmlBaja : IGeneradorXmlBaja
 {
@@ -19,7 +20,10 @@ public sealed class GeneradorXmlBaja : IGeneradorXmlBaja
     private static readonly XNamespace Cbc = GeneradorXmlUbl.Cbc;
     private static readonly XNamespace Ext = GeneradorXmlUbl.Ext;
 
-    /// <summary>Estado de la línea del resumen diario: 3 = anulado (1 adiciona, 2 modifica).</summary>
+    /// <summary>Estado de la línea del resumen diario: 1 = adicionar (informa el comprobante).</summary>
+    public const string EstadoAdicionar = "1";
+
+    /// <summary>Estado de la línea del resumen diario: 3 = anulado (2 modifica, que el sistema no usa).</summary>
     public const string EstadoAnulado = "3";
 
     public string Generar(ComunicacionBaja b, Comprobante c, Emisor emisor)
@@ -28,6 +32,26 @@ public sealed class GeneradorXmlBaja : IGeneradorXmlBaja
             throw new ArgumentException("El comprobante no es el de esta baja.", nameof(c));
 
         var resumen = b.Medio == MedioBaja.ResumenDiario;
+        // ReferenceDate: emisión del comprobante que se da de baja. IssueDate: generación de este documento.
+        return Documento(resumen, b.Identificador, b.ComprobanteFecha, b.Fecha, emisor,
+            [resumen ? LineaResumen(c, 1, EstadoAnulado) : LineaBaja(b)]);
+    }
+
+    /// <summary>Resumen diario que informa (estado 1) boletas y notas de una misma fecha de emisión, una línea por comprobante.</summary>
+    public string Generar(ResumenDiario r, IReadOnlyCollection<Comprobante> comprobantes, Emisor emisor)
+    {
+        var porId = comprobantes.ToDictionary(c => c.Id);
+        var lineas = r.Lineas.OrderBy(l => l.Orden)
+            .Select(l => porId.TryGetValue(l.ComprobanteId, out var c)
+                ? LineaResumen(c, l.Orden, EstadoAdicionar)
+                : throw new ArgumentException($"Falta el comprobante {l.ComprobanteNumero} del resumen.", nameof(comprobantes)))
+            .ToList();
+        return Documento(true, r.Identificador, r.FechaEmision, r.Fecha, emisor, lineas);
+    }
+
+    private static string Documento(
+        bool resumen, string identificador, DateOnly referencia, DateOnly emision, Emisor emisor, IEnumerable<XElement> lineas)
+    {
         var raiz = new XElement(resumen ? Sd + "SummaryDocuments" : Vd + "VoidedDocuments",
             new XAttribute(XNamespace.Xmlns + "cac", Cac),
             new XAttribute(XNamespace.Xmlns + "cbc", Cbc),
@@ -42,10 +66,9 @@ public sealed class GeneradorXmlBaja : IGeneradorXmlBaja
 
             new XElement(Cbc + "UBLVersionID", "2.0"),
             new XElement(Cbc + "CustomizationID", resumen ? "1.1" : "1.0"),
-            new XElement(Cbc + "ID", b.Identificador),
-            // ReferenceDate: emisión del comprobante que se da de baja. IssueDate: generación de este documento.
-            new XElement(Cbc + "ReferenceDate", Fecha(b.ComprobanteFecha)),
-            new XElement(Cbc + "IssueDate", Fecha(b.Fecha)),
+            new XElement(Cbc + "ID", identificador),
+            new XElement(Cbc + "ReferenceDate", Fecha(referencia)),
+            new XElement(Cbc + "IssueDate", Fecha(emision)),
 
             new XElement(Cac + "Signature",
                 new XElement(Cbc + "ID", emisor.Ruc),
@@ -62,7 +85,7 @@ public sealed class GeneradorXmlBaja : IGeneradorXmlBaja
                     new XElement(Cac + "PartyLegalEntity",
                         new XElement(Cbc + "RegistrationName", new XCData(emisor.RazonSocial))))),
 
-            resumen ? LineaResumen(c) : LineaBaja(b));
+            lineas);
 
         return new XDocument(new XDeclaration("1.0", "utf-8", "no"), raiz).Declaration + Environment.NewLine
             + raiz.ToString(SaveOptions.DisableFormatting);
@@ -78,13 +101,13 @@ public sealed class GeneradorXmlBaja : IGeneradorXmlBaja
 
     /// <summary>
     /// Línea del resumen diario con el comprobante tal como se emitió (cliente, importes y, en una nota,
-    /// la boleta que modifica) y el estado 3, anulado. El resumen no lleva motivo: queda solo en el sistema.
+    /// la boleta que modifica) y su estado: 1 lo informa, 3 lo anula. El resumen no lleva motivo de baja.
     /// </summary>
-    private static XElement LineaResumen(Comprobante c)
+    private static XElement LineaResumen(Comprobante c, int numeroLinea, string estado)
     {
         var moneda = c.Moneda;
         return new XElement(Sac + "SummaryDocumentsLine",
-            new XElement(Cbc + "LineID", 1),
+            new XElement(Cbc + "LineID", numeroLinea),
             new XElement(Cbc + "DocumentTypeCode", c.Tipo.Codigo()),
             new XElement(Cbc + "ID", c.Numero),
             new XElement(Cac + "AccountingCustomerParty",
@@ -96,7 +119,7 @@ public sealed class GeneradorXmlBaja : IGeneradorXmlBaja
                         new XElement(Cbc + "ID", refNumero),
                         new XElement(Cbc + "DocumentTypeCode", refTipo.Codigo())))
                 : null,
-            new XElement(Cac + "Status", new XElement(Cbc + "ConditionCode", EstadoAnulado)),
+            new XElement(Cac + "Status", new XElement(Cbc + "ConditionCode", estado)),
             Monto(Sac + "TotalAmount", c.Total, moneda),
             // Importes por tipo de operación (catálogo 11): 01 gravadas, 02 exoneradas, 03 inafectas.
             c.TotalGravado > 0 || c.TotalExonerado + c.TotalInafecto == 0 ? Pago(c.TotalGravado, "01", moneda) : null,

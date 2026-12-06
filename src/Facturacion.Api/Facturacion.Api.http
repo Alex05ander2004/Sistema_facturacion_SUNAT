@@ -177,3 +177,33 @@ Authorization: Bearer {{token}}
 {
   "motivo": "La venta no se realizó"
 }
+
+### Boletas por resumen diario: solo un administrador cambia el modo (Individual o ResumenDiario)
+PUT {{api}}/api/emisor/envio-boletas
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "modo": "ResumenDiario"
+}
+
+### Boletas y notas por informar, por fecha de emisión
+GET {{api}}/api/resumenes/por-informar
+Authorization: Bearer {{token}}
+
+### Informar ahora las boletas de una fecha en un resumen diario (estado 1)
+POST {{api}}/api/resumenes
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "fechaEmision": "2026-12-06"
+}
+
+### Resúmenes enviados
+GET {{api}}/api/resumenes
+Authorization: Bearer {{token}}
+
+### Consultar el ticket del resumen 1 (si quedó EnProceso)
+POST {{api}}/api/resumenes/1/procesar
+Authorization: Bearer {{token}}

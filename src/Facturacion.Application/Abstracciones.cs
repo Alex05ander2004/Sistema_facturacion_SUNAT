@@ -12,6 +12,7 @@ public interface IFacturacionDbContext
     DbSet<Comprobante> Comprobantes { get; }
     DbSet<Usuario> Usuarios { get; }
     DbSet<ComunicacionBaja> Bajas { get; }
+    DbSet<ResumenDiario> Resumenes { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 
@@ -36,6 +37,12 @@ public interface IFacturacionDbContext
     /// (RA o RC): dos bajas simultáneas nunca toman el mismo correlativo.
     /// </summary>
     Task BloquearBajasDelDiaAsync(DateOnly fecha, MedioBaja medio, CancellationToken ct = default);
+
+    /// <summary>Ejecuta la operación en una transacción (para bloquear varias filas dentro de ella).</summary>
+    Task<T> EnTransaccionAsync<T>(Func<Task<T>> operacion, CancellationToken ct = default);
+
+    /// <summary>Bloquea la fila del resumen diario hasta el fin de la transacción en curso.</summary>
+    Task BloquearResumenAsync(int id, CancellationToken ct = default);
 }
 
 /// <summary>Genera el XML UBL 2.1 del comprobante, todavía sin firmar.</summary>
@@ -59,6 +66,9 @@ public interface IFirmadorXml
 public interface IGeneradorXmlBaja
 {
     string Generar(ComunicacionBaja baja, Comprobante comprobante, Emisor emisor);
+
+    /// <summary>Resumen diario (RC) que informa con estado 1 las boletas y notas de una fecha.</summary>
+    string Generar(ResumenDiario resumen, IReadOnlyCollection<Comprobante> comprobantes, Emisor emisor);
 }
 
 /// <summary>Arma la representación impresa (PDF) del comprobante, con su código QR.</summary>

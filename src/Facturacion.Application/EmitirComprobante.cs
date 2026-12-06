@@ -43,6 +43,7 @@ public sealed class EmitirComprobante(
         var comprobante = Comprobante.Emitir(serie, cliente, reloj.Hoy, items);
         var firmado = firmador.Firmar(generador.Generar(comprobante, emisor));
         comprobante.RegistrarFirma(firmado.Xml, firmado.Hash);
+        comprobante.AplicarModoEnvio(emisor.EnvioBoletas);
 
         db.Comprobantes.Add(comprobante);
         await db.SaveChangesAsync(ct);

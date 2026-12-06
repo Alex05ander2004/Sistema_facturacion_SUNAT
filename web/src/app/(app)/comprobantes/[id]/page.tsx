@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { Cargando, EstadoSunat } from "@/components/ui";
 import { api, type BajaDetalle, type ComprobanteDetalle, ErrorApi } from "@/lib/api";
 import {
-  AFECTACIONES,  ESTADOS,
+  AFECTACIONES,
+  ESTADOS,
   ESTADOS_BAJA,
   formatoCredito,
   formatoFecha,
@@ -158,7 +159,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
         <aside className="space-y-6">
           <section className="tarjeta space-y-4 p-5">
             <h2 className="font-bold text-texto">Respuesta de SUNAT</h2>
-            <p className="text-sm text-texto-suave">{ESTADOS[c.estado].ayuda}</p>
+            {c.porResumen ? <PorResumen c={c} /> : <p className="text-sm text-texto-suave">{ESTADOS[c.estado].ayuda}</p>}
             {c.sunat.descripcion && (
               <div className="rounded-[3px] border border-renglon-suave bg-papel/60 p-3 text-[15px]">
                 {c.sunat.codigo && <span className="monto mr-1 font-semibold">[{c.sunat.codigo}]</span>}
@@ -176,11 +177,11 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
               </div>
             )}
             <dl className="space-y-1 text-sm text-texto-suave">
-              <div>Intentos de envío: {c.sunat.intentos}</div>
+              {!c.porResumen && <div>Intentos de envío: {c.sunat.intentos}</div>}
               {c.sunat.fechaRespuesta && <div>Último intento: {formatoFechaHora(c.sunat.fechaRespuesta)}</div>}
               {c.sunat.proximoIntento && <div>Próximo reintento: {formatoFechaHora(c.sunat.proximoIntento)}</div>}
             </dl>
-            {c.estado === "Pendiente" && <BotonEnviar id={c.id} />}
+            {c.estado === "Pendiente" && !c.porResumen && <BotonEnviar id={c.id} />}
             {/* SUNAT responde la consulta para facturas y sus notas: las que van en serie F. */}
             {c.numero.startsWith("F") && (c.estado === "Error" || (c.estado === "Pendiente" && c.sunat.intentos > 0)) && (
               <BotonConsultar id={c.id} />
@@ -215,6 +216,49 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
         </aside>
       </div>
     </>
+  );
+}
+
+/** Boleta o nota que se informa en el resumen diario: en cuál va o fue, y hasta cuándo hay plazo. */
+function PorResumen({ c }: { c: ComprobanteDetalle }) {
+  // Siete días calendario desde la emisión, igual que para darla de baja.
+  const limite = c.fechaLimiteBaja;
+  const porInformar = !c.resumenEnCurso && (c.estado === "Pendiente" || c.estado === "Error");
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-texto-suave">
+        {porInformar ? (
+          <>
+            Se informa a SUNAT en el resumen diario de las boletas del {formatoFecha(c.fechaEmision)}, no por su cuenta. Hay
+            plazo hasta el <span className="font-semibold text-texto">{formatoFecha(limite)}</span>.
+          </>
+        ) : c.resumenEnCurso ? (
+          "Va en un resumen diario que SUNAT está procesando."
+        ) : (
+          "Se informó a SUNAT en el resumen diario de su fecha."
+        )}
+      </p>
+      {c.resumenes.length > 0 && (
+        <ul className="space-y-1">
+          {c.resumenes.map((r) => (
+            <li key={r.id} className="flex items-baseline justify-between gap-3">
+              <Link
+                href={`/resumenes/${r.id}`}
+                className="numero font-bold text-tinta underline decoration-tinta/25 underline-offset-3 hover:decoration-tinta"
+              >
+                {r.identificador}
+              </Link>
+              <span className={`font-bold ${ESTADOS_BAJA[r.estado].clase}`}>{ESTADOS_BAJA[r.estado].etiqueta}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {porInformar && (
+        <Link href="/resumenes" className="boton-secundario w-full">
+          Ir al resumen diario
+        </Link>
+      )}
+    </div>
   );
 }
 

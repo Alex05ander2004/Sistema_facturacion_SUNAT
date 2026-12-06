@@ -41,6 +41,7 @@ public sealed class EmitirNotaDebito(
             var emisor = await db.Emisores.SingleAsync(ct);
             var firmado = firmador.Firmar(generador.Generar(nota, emisor));
             nota.RegistrarFirma(firmado.Xml, firmado.Hash);
+            nota.AplicarModoEnvio(emisor.EnvioBoletas);
 
             db.Comprobantes.Add(nota);
             await db.SaveChangesAsync(ct);

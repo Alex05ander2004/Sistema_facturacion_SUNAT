@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { type Afectacion, api, ErrorApi, type MotivoDebito, type MotivoNota, type TipoDocumento } from "@/lib/api";
+import { type Afectacion, api, ErrorApi, type ModoEnvioBoletas, type MotivoDebito, type MotivoNota, type TipoDocumento } from "@/lib/api";
 import { borrarSesion, guardarSesion } from "@/lib/sesion";
 import { destinoSeguro, type Rol } from "@/lib/token";
 
@@ -194,6 +194,46 @@ export async function procesarBaja(id: number): Promise<Resultado> {
     return b.estado === "EnProceso"
       ? { ok: "SUNAT todavía la está procesando. Vuelve a consultar en un momento." }
       : { ok: `Comunicación ${b.identificador}: ${b.descripcion ?? b.estado}` };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
+
+/** Informa a SUNAT las boletas pendientes de esa fecha en un resumen diario y abre el resumen. */
+export async function informarResumen(fechaEmision: string): Promise<Resultado> {
+  let id: number;
+  try {
+    id = (await api.informarResumen(fechaEmision)).id;
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+  redirect(`/resumenes/${id}`);
+}
+
+/** Envía el resumen que quedó pendiente, o pregunta a SUNAT por su ticket. */
+export async function procesarResumen(id: number): Promise<Resultado> {
+  try {
+    const r = await api.procesarResumen(id);
+    refresh();
+    return r.estado === "EnProceso"
+      ? { ok: "SUNAT todavía lo está procesando. Vuelve a consultar en un momento." }
+      : { ok: `Resumen ${r.identificador}: ${r.descripcion ?? r.estado}` };
+  } catch (e) {
+    return { error: motivo(e) };
+  }
+}
+
+export async function cambiarEnvioBoletas(_: Resultado, datos: FormData): Promise<Resultado> {
+  const modo: ModoEnvioBoletas = datos.get("modo") === "ResumenDiario" ? "ResumenDiario" : "Individual";
+  try {
+    await api.cambiarEnvioBoletas(modo);
+    refresh();
+    return {
+      ok:
+        modo === "ResumenDiario"
+          ? "Listo. Las boletas que emitas desde ahora van en el resumen diario."
+          : "Listo. Las boletas que emitas desde ahora se envían una por una.",
+    };
   } catch (e) {
     return { error: motivo(e) };
   }

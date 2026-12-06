@@ -51,6 +51,12 @@ public sealed record BajaDetalle(
         b.Intentos, b.ProximoIntento, b.FechaRespuesta);
 }
 
+/// <summary>Resumen diario en que se informó (o intentó informar) el comprobante.</summary>
+public sealed record ResumenVinculado(int Id, string Identificador, DateOnly Fecha, EstadoBaja Estado);
+
+/// <param name="PorResumen">Se informa a SUNAT en el resumen diario de su fecha, no por su cuenta.</param>
+/// <param name="ResumenEnCurso">Va en un resumen diario que SUNAT aún no resuelve.</param>
+/// <param name="Resumenes">Resúmenes diarios que lo informaron o intentaron, el más reciente primero.</param>
 /// <param name="FechaLimiteBaja">Último día para darlo de baja (comunicación de baja o resumen diario).</param>
 /// <param name="BajaEnCurso">Hay una comunicación de baja que SUNAT aún no resuelve.</param>
 /// <param name="Bajas">Comunicaciones de baja del comprobante, la más reciente primero.</param>
@@ -59,7 +65,8 @@ public sealed record ComprobanteDetalle(
     TipoDocumentoIdentidad ClienteTipoDocumento, string ClienteNumeroDocumento, string ClienteRazonSocial,
     decimal TotalGravado, decimal TotalExonerado, decimal TotalInafecto, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
-    DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas)
+    DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas,
+    bool PorResumen, bool ResumenEnCurso, IReadOnlyList<ResumenVinculado> Resumenes)
 {
     /// <summary>Detalle con las notas y las comunicaciones de baja del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
@@ -68,17 +75,24 @@ public sealed record ComprobanteDetalle(
             ? []
             : await db.Comprobantes.AsNoTracking().Where(n => n.ReferenciaId == c.Id).OrderBy(n => n.Id).ToListAsync(ct);
         var bajas = await db.Bajas.AsNoTracking().Where(b => b.ComprobanteId == c.Id).OrderByDescending(b => b.Id).ToListAsync(ct);
-        return Desde(c, notas, bajas);
+        var resumenes = c.PorResumen
+            ? (await db.Resumenes.AsNoTracking().Where(r => r.Lineas.Any(l => l.ComprobanteId == c.Id))
+                    .OrderByDescending(r => r.Id).ToListAsync(ct))
+                .Select(r => new ResumenVinculado(r.Id, r.Identificador, r.Fecha, r.Estado)).ToList()
+            : [];
+        return Desde(c, notas, bajas, resumenes);
     }
 
-    public static ComprobanteDetalle Desde(Comprobante c, IReadOnlyCollection<Comprobante> notas, IReadOnlyCollection<ComunicacionBaja>? bajas = null)
+    public static ComprobanteDetalle Desde(
+        Comprobante c, IReadOnlyCollection<Comprobante> notas, IReadOnlyCollection<ComunicacionBaja>? bajas = null,
+        IReadOnlyList<ResumenVinculado>? resumenes = null)
     {
-        return Desde(c, notas, Acreditado.PorLinea(notas), bajas ?? []);
+        return Desde(c, notas, Acreditado.PorLinea(notas), bajas ?? [], resumenes ?? []);
     }
 
     private static ComprobanteDetalle Desde(
         Comprobante c, IReadOnlyCollection<Comprobante> notas, Dictionary<int, Acreditado> acreditado,
-        IReadOnlyCollection<ComunicacionBaja> bajas) => new(
+        IReadOnlyCollection<ComunicacionBaja> bajas, IReadOnlyList<ResumenVinculado> resumenes) => new(
         c.Id, c.Tipo, c.Numero, c.FechaEmision, c.Moneda,
         c.ClienteTipoDocumento, c.ClienteNumeroDocumento, c.ClienteRazonSocial,
         c.TotalGravado, c.TotalExonerado, c.TotalInafecto, c.TotalIgv, c.Total, c.Estado, c.HashFirma,
@@ -98,7 +112,8 @@ public sealed record ComprobanteDetalle(
             : null,
         notas.Select(n => new NotaVinculada(
             n.Id, n.Tipo, n.Numero, n.FechaEmision, Motivo(n)?.Nombre ?? "", Motivo(n)?.Descripcion ?? "", n.Total, n.Estado)).ToList(),
-        ComunicacionBaja.FechaLimite(c), c.BajaEnCurso, bajas.Select(BajaDetalle.Desde).ToList());
+        ComunicacionBaja.FechaLimite(c), c.BajaEnCurso, bajas.Select(BajaDetalle.Desde).ToList(),
+        c.PorResumen, c.ResumenEnCurso, resumenes);
 
     private static (string Nombre, string Codigo, string Descripcion)? Motivo(Comprobante c) => c switch
     {
@@ -107,6 +122,38 @@ public sealed record ComprobanteDetalle(
         _ => null,
     };
 }
+
+public sealed record CambioEnvioBoletas(ModoEnvioBoletas Modo);
+
+/// <summary>Resumen diario que informa boletas y notas (estado 1), con sus comprobantes.</summary>
+public sealed record ResumenDetalle(
+    int Id, string Identificador, DateOnly Fecha, DateOnly FechaEmision, EstadoBaja Estado, string? Ticket,
+    string? Codigo, string? Descripcion, IReadOnlyList<string> Observaciones, bool TieneCdr, int Intentos,
+    DateTimeOffset? ProximoIntento, DateTimeOffset? FechaRespuesta, IReadOnlyList<ResumenLineaDetalle> Lineas)
+{
+    public static ResumenDetalle Desde(ResumenDiario r) => new(
+        r.Id, r.Identificador, r.Fecha, r.FechaEmision, r.Estado, r.Ticket, r.CodigoRespuesta, r.DescripcionRespuesta,
+        r.Observaciones?.Split('\n') ?? [], r.Cdr is not null, r.Intentos, r.ProximoIntento, r.FechaRespuesta,
+        r.Lineas.OrderBy(l => l.Orden).Select(l => new ResumenLineaDetalle(
+            l.Orden, l.ComprobanteId, l.ComprobanteTipo, l.ComprobanteNumero, l.Moneda, l.Total)).ToList());
+}
+
+public sealed record ResumenLineaDetalle(int Orden, int ComprobanteId, TipoComprobante Tipo, string Numero, string Moneda, decimal Total);
+
+/// <summary>Resumen diario en la lista: sin el detalle de sus líneas.</summary>
+public sealed record ResumenFila(
+    int Id, string Identificador, DateOnly Fecha, DateOnly FechaEmision, EstadoBaja Estado, int Comprobantes,
+    string? Codigo, string? Descripcion);
+
+/// <summary>Boletas y notas de una fecha de emisión que aún no se informan a SUNAT.</summary>
+/// <param name="Pendientes">Esperan su primer resumen.</param>
+/// <param name="EnError">Su resumen no se completó; se pueden volver a informar.</param>
+/// <param name="FechaLimite">Último día para informarlas.</param>
+public sealed record FechaPorInformar(DateOnly FechaEmision, int Pendientes, int EnError, DateOnly FechaLimite, IReadOnlyList<TotalMoneda> Totales);
+
+public sealed record TotalMoneda(string Moneda, decimal Total);
+
+public sealed record NuevoResumen(DateOnly FechaEmision);
 
 public sealed record RespuestaSunat(
     string? Codigo, string? Descripcion, IReadOnlyList<string> Observaciones, bool TieneCdr,
@@ -254,7 +301,8 @@ public static class Endpoints
                 await ComprobanteDetalle.CargarAsync(await enviar.EjecutarAsync(id, ct: ct), db, ct))
             .WithSummary("Enviar a SUNAT ahora")
             .WithDescription("Envía el comprobante pendiente sin esperar al envío automático y devuelve la respuesta de SUNAT. "
-                + "Si SUNAT no responde, el comprobante sigue pendiente y se reintenta más tarde.");
+                + "Si SUNAT no responde, el comprobante sigue pendiente y se reintenta más tarde. Una boleta que va por "
+                + "resumen diario no se envía sola: se informa con POST /api/resumenes.");
 
         api.MapPost("/{id:int}/consultar-cdr", async (int id, ConsultarCdr consultar, FacturacionDbContext db, CancellationToken ct) =>
             {
@@ -287,6 +335,97 @@ public static class Endpoints
                 + "o su nota va en una comunicación de baja RA-AAAAMMDD-N; una boleta o su nota, en un resumen diario RC-AAAAMMDD-N "
                 + "con estado 3 (anulado). Se firma y se envía (sendSummary). Si SUNAT resuelve el ticket enseguida, la respuesta "
                 + "ya trae el resultado; si no, queda EnProceso y el envío automático lo consulta.");
+    }
+
+    public static void MapResumenes(this IEndpointRouteBuilder app)
+    {
+        app.MapPut("/api/emisor/envio-boletas", async (CambioEnvioBoletas cambio, FacturacionDbContext db) =>
+            {
+                if (!Enum.IsDefined(cambio.Modo))
+                    throw new DomainException("El modo de envío debe ser Individual o ResumenDiario.");
+                var emisor = await db.Emisores.SingleAsync();
+                emisor.EnvioBoletas = cambio.Modo;
+                await db.SaveChangesAsync();
+                return emisor;
+            })
+            .RequireAuthorization(ConfiguracionSesion.PoliticaAdministrador)
+            .WithTags("Catálogos")
+            .WithSummary("Elegir cómo se informan a SUNAT las boletas y sus notas (solo administradores)")
+            .WithDescription("Individual: cada una con sendBill, como las facturas. ResumenDiario: se agrupan por fecha de emisión "
+                + "en un resumen diario RC con estado 1. Aplica a lo que se emita desde ahora; lo ya emitido sigue como estaba.");
+
+        var api = app.MapGroup("/api/resumenes").WithTags("Resumen diario");
+
+        api.MapGet("/", async (FacturacionDbContext db, int pagina = 1, int tamano = 20) =>
+            {
+                tamano = Math.Clamp(tamano, 1, 100);
+                var resumenes = await db.Resumenes.AsNoTracking().OrderByDescending(r => r.Id)
+                    .Skip((Math.Max(pagina, 1) - 1) * tamano).Take(tamano)
+                    .Select(r => new { r.Id, r.Fecha, r.Correlativo, r.FechaEmision, r.Estado, Comprobantes = r.Lineas.Count(), r.CodigoRespuesta, r.DescripcionRespuesta })
+                    .ToListAsync();
+                return resumenes.Select(r => new ResumenFila(
+                    r.Id, $"RC-{r.Fecha:yyyyMMdd}-{r.Correlativo}", r.Fecha, r.FechaEmision, r.Estado, r.Comprobantes,
+                    r.CodigoRespuesta, r.DescripcionRespuesta)).ToList();
+            })
+            .WithSummary("Resúmenes diarios que informan boletas, del más reciente al más antiguo");
+
+        api.MapGet("/por-informar", async (FacturacionDbContext db) =>
+            {
+                var filas = await db.Comprobantes.AsNoTracking()
+                    .Where(c => c.PorResumen && !c.ResumenEnCurso && (c.Estado == EstadoSunat.Pendiente || c.Estado == EstadoSunat.Error))
+                    .GroupBy(c => new { c.FechaEmision, c.Estado, c.Moneda })
+                    .Select(g => new { g.Key.FechaEmision, g.Key.Estado, g.Key.Moneda, Cantidad = g.Count(), Total = g.Sum(c => c.Total) })
+                    .ToListAsync();
+                return filas.GroupBy(f => f.FechaEmision).OrderBy(g => g.Key)
+                    .Select(g => new FechaPorInformar(
+                        g.Key,
+                        g.Where(f => f.Estado == EstadoSunat.Pendiente).Sum(f => f.Cantidad),
+                        g.Where(f => f.Estado == EstadoSunat.Error).Sum(f => f.Cantidad),
+                        ResumenDiario.FechaLimite(g.Key),
+                        g.GroupBy(f => f.Moneda).OrderBy(m => m.Key)
+                            .Select(m => new TotalMoneda(m.Key, m.Sum(f => f.Total))).ToList()))
+                    .ToList();
+            })
+            .WithSummary("Boletas y notas por informar en un resumen diario, agrupadas por fecha de emisión");
+
+        api.MapPost("/", async (NuevoResumen nuevo, EnviarResumenDiario enviar, CancellationToken ct) =>
+            {
+                var resumen = await enviar.EjecutarAsync(nuevo.FechaEmision, incluirErrores: true, ct);
+                return Results.Created($"/api/resumenes/{resumen.Id}", ResumenDetalle.Desde(resumen));
+            })
+            .WithSummary("Informar ahora las boletas de una fecha en un resumen diario")
+            .WithDescription($"Agrupa hasta {ResumenDiario.MaximoLineas} boletas y notas por resumen de esa fecha de emisión (las pendientes "
+                + "y las que quedaron en Error tras un resumen fallido), arma el RC con estado 1, lo firma y lo envía. Si SUNAT "
+                + "resuelve el ticket enseguida, la respuesta ya trae el resultado; si no, queda EnProceso y el envío automático "
+                + "lo consulta. El envío automático informa solo, desde el día siguiente, las pendientes de días anteriores.");
+
+        api.MapGet("/{id:int}", async (int id, FacturacionDbContext db) =>
+                await db.Resumenes.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id) is { } r
+                    ? Results.Ok(ResumenDetalle.Desde(r))
+                    : Results.NotFound())
+            .WithSummary("Detalle de un resumen diario, con sus comprobantes");
+
+        api.MapPost("/{id:int}/procesar", async (int id, ProcesarResumen procesar, CancellationToken ct) =>
+                ResumenDetalle.Desde(await procesar.EjecutarAsync(id, ct: ct)))
+            .WithSummary("Enviar ahora el resumen pendiente, o consultar su ticket en SUNAT");
+
+        api.MapGet("/{id:int}/xml", async (int id, FacturacionDbContext db) =>
+            {
+                var r = await db.Resumenes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+                if (r?.XmlFirmado is null) return Results.NotFound();
+                var ruc = await db.Emisores.Select(e => e.Ruc).SingleAsync();
+                return Results.File(Encoding.UTF8.GetBytes(r.XmlFirmado), "application/xml", $"{r.NombreArchivo(ruc)}.xml");
+            })
+            .WithSummary("Descargar el XML firmado del resumen diario");
+
+        api.MapGet("/{id:int}/cdr", async (int id, FacturacionDbContext db) =>
+            {
+                var r = await db.Resumenes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+                if (r?.Cdr is null) return Results.NotFound();
+                var ruc = await db.Emisores.Select(e => e.Ruc).SingleAsync();
+                return Results.File(r.Cdr, "application/zip", $"R-{r.NombreArchivo(ruc)}.zip");
+            })
+            .WithSummary("Descargar la constancia de SUNAT del resumen diario");
     }
 
     public static void MapBajas(this IEndpointRouteBuilder app)

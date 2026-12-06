@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 import { emitirNotaDebito } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
@@ -25,10 +26,13 @@ export function FormularioNotaDebito({
   comprobanteId,
   serie,
   moneda,
+  porResumen,
 }: {
   comprobanteId: number;
   serie: Serie;
   moneda: string;
+  /** La nota va en el resumen diario: no se envía al emitir. */
+  porResumen: boolean;
 }) {
   const idBase = useId();
   const [motivo, setMotivo] = useState<MotivoDebito>("InteresesMora");
@@ -99,7 +103,7 @@ export function FormularioNotaDebito({
           valorUnitario: calculo.filas[i].valor,
           afectacion: c.afectacion as Afectacion,
         })),
-        enviarAhora,
+        enviarAhora: enviarAhora && !porResumen,
       });
       if (r?.error) setError(r.error);
     });
@@ -311,18 +315,28 @@ export function FormularioNotaDebito({
             </div>
           </dl>
 
-          <label className="flex items-start gap-2 text-sm text-texto">
-            <input
-              type="checkbox"
-              className="mt-0.5 accent-tinta"
-              checked={enviarAhora}
-              onChange={(e) => setEnviarAhora(e.target.checked)}
-            />
-            <span>
-              Enviar a SUNAT al emitir
-              <span className="block text-[13px] text-texto-suave">Si no, se envía automáticamente en unos segundos.</span>
-            </span>
-          </label>
+          {porResumen ? (
+            <p className="text-sm text-texto-suave">
+              Va a SUNAT en el resumen diario de hoy, junto con las boletas. Se envía desde{" "}
+              <Link href="/resumenes" className="enlace">
+                Resumen diario
+              </Link>{" "}
+              o, mañana, automáticamente.
+            </p>
+          ) : (
+            <label className="flex items-start gap-2 text-sm text-texto">
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-tinta"
+                checked={enviarAhora}
+                onChange={(e) => setEnviarAhora(e.target.checked)}
+              />
+              <span>
+                Enviar a SUNAT al emitir
+                <span className="block text-[13px] text-texto-suave">Si no, se envía automáticamente en unos segundos.</span>
+              </span>
+            </label>
+          )}
 
           {error && <Aviso>{error}</Aviso>}
 

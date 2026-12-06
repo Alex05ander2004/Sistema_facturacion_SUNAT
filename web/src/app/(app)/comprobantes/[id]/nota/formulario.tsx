@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 import { emitirNotaCredito } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
@@ -29,7 +30,16 @@ const PLACEHOLDER_SUSTENTO: Record<"devolucion" | "descuento", string> = {
   descuento: "Por ejemplo: descuento por pronto pago acordado con el cliente.",
 };
 
-export function FormularioNota({ comprobante: c, serie }: { comprobante: ComprobanteDetalle; serie: Serie }) {
+export function FormularioNota({
+  comprobante: c,
+  serie,
+  porResumen,
+}: {
+  comprobante: ComprobanteDetalle;
+  serie: Serie;
+  /** La nota va en el resumen diario: no se envía al emitir. */
+  porResumen: boolean;
+}) {
   const idBase = useId();
   // Solo las notas de crédito vigentes restan; una de débito no cambia lo vendido.
   const vigentes = c.notas.filter((n) => n.tipo === "NotaCredito" && n.estado !== "Rechazado" && n.estado !== "Anulado");
@@ -144,7 +154,7 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
         descuentos: calculo.filas
           .filter((f) => descuentoItem && f.importe > 0)
           .map((f) => ({ orden: f.linea.orden, importe: f.importe })),
-        enviarAhora,
+        enviarAhora: enviarAhora && !porResumen,
       });
       if (r?.error) setError(r.error);
     });
@@ -427,18 +437,28 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
             </p>
           )}
 
-          <label className="flex items-start gap-2 text-sm text-texto">
-            <input
-              type="checkbox"
-              className="mt-0.5 accent-tinta"
-              checked={enviarAhora}
-              onChange={(e) => setEnviarAhora(e.target.checked)}
-            />
-            <span>
-              Enviar a SUNAT al emitir
-              <span className="block text-[13px] text-texto-suave">Si no, se envía automáticamente en unos segundos.</span>
-            </span>
-          </label>
+          {porResumen ? (
+            <p className="text-sm text-texto-suave">
+              Va a SUNAT en el resumen diario de hoy, junto con las boletas. Se envía desde{" "}
+              <Link href="/resumenes" className="enlace">
+                Resumen diario
+              </Link>{" "}
+              o, mañana, automáticamente.
+            </p>
+          ) : (
+            <label className="flex items-start gap-2 text-sm text-texto">
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-tinta"
+                checked={enviarAhora}
+                onChange={(e) => setEnviarAhora(e.target.checked)}
+              />
+              <span>
+                Enviar a SUNAT al emitir
+                <span className="block text-[13px] text-texto-suave">Si no, se envía automáticamente en unos segundos.</span>
+              </span>
+            </label>
+          )}
 
           {error && <Aviso>{error}</Aviso>}
 

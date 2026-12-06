@@ -43,6 +43,7 @@ public sealed class ApiDePrueba : WebApplicationFactory<Program>, IAsyncLifetime
         await _postgres.StartAsync();
         // La primera consulta del ticket va enseguida: la SUNAT falsa responde al momento.
         DarDeBaja.EsperaPrimeraConsulta = TimeSpan.Zero;
+        EnviarResumenDiario.EsperaPrimeraConsulta = TimeSpan.Zero;
         // Crear el cliente arranca la API: aplica migraciones, siembra datos y crea el administrador.
         CreateClient().Dispose();
     }

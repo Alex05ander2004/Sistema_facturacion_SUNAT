@@ -19,12 +19,13 @@ export default function NuevaNota({ params }: PageProps<"/comprobantes/[id]/nota
 async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota">, "params">) {
   const { id } = await params;
   if (!/^\d+$/.test(id)) notFound();
-  const [c, series] = await Promise.all([
+  const [c, series, emisor] = await Promise.all([
     api.comprobante(Number(id)).catch((e) => {
       if (e instanceof ErrorApi && e.status === 404) notFound();
       throw e;
     }),
     api.series(),
+    api.emisor(),
   ]);
   if (c.tipo !== "Factura" && c.tipo !== "Boleta") notFound();
 
@@ -56,7 +57,7 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota">, 
       ) : !serie ? (
         <Aviso>No hay una serie de notas de crédito que empiece con {c.numero[0]}.</Aviso>
       ) : (
-        <FormularioNota comprobante={c} serie={serie} />
+        <FormularioNota comprobante={c} serie={serie} porResumen={emisor.envioBoletas === "ResumenDiario" && c.numero.startsWith("B")} />
       )}
     </>
   );

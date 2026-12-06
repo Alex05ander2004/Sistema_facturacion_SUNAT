@@ -40,12 +40,15 @@ public sealed class DarDeBaja(
         {
             var notas = await db.Comprobantes.Where(n => n.ReferenciaId == comprobanteId).ToListAsync(ct);
             var hoy = reloj.Hoy;
-            // RA y RC llevan numeraciones separadas: cada una empieza en 1 cada día.
+            // RA y RC llevan numeraciones separadas: cada una empieza en 1 cada día. La RC la comparten
+            // con los resúmenes que informan boletas.
             var medio = ComunicacionBaja.MedioPara(comprobante);
             await db.BloquearBajasDelDiaAsync(hoy, medio, ct);
-            var ultimo = await db.Bajas.Where(b => b.Fecha == hoy && b.Medio == medio).MaxAsync(b => (int?)b.Correlativo, ct) ?? 0;
+            var siguiente = medio == MedioBaja.ResumenDiario
+                ? await NumeracionResumen.SiguienteAsync(db, hoy, ct)
+                : (await db.Bajas.Where(b => b.Fecha == hoy && b.Medio == medio).MaxAsync(b => (int?)b.Correlativo, ct) ?? 0) + 1;
 
-            var baja = ComunicacionBaja.Crear(comprobante, notas, solicitud.Motivo, hoy, ultimo + 1);
+            var baja = ComunicacionBaja.Crear(comprobante, notas, solicitud.Motivo, hoy, siguiente);
 
             var emisor = await db.Emisores.SingleAsync(ct);
             baja.RegistrarFirma(firmador.Firmar(generador.Generar(baja, comprobante, emisor)).Xml);

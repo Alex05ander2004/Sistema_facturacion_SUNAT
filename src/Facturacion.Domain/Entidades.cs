@@ -15,6 +15,20 @@ public sealed class Emisor
     public required string Provincia { get; init; }
     public required string Distrito { get; init; }
     public required string Direccion { get; init; }
+    /// <summary>
+    /// Cómo se informan a SUNAT las boletas y sus notas (series B). Lo cambia el administrador; cada comprobante
+    /// guarda al emitirse el modo que le tocó, así cambiarlo no altera lo ya emitido.
+    /// </summary>
+    public ModoEnvioBoletas EnvioBoletas { get; set; } = ModoEnvioBoletas.Individual;
+}
+
+/// <summary>Cómo se informan a SUNAT las boletas y sus notas.</summary>
+public enum ModoEnvioBoletas
+{
+    /// <summary>Cada una por su cuenta, con sendBill, como las facturas.</summary>
+    Individual,
+    /// <summary>Agrupadas por fecha de emisión en un resumen diario (RC) con estado 1, adicionar.</summary>
+    ResumenDiario,
 }
 
 public sealed partial class Cliente

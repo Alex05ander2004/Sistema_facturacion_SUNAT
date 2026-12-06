@@ -10,6 +10,7 @@ namespace Facturacion.Infrastructure.Sunat;
 /// Cada cierto intervalo envía a SUNAT los comprobantes pendientes, incluidos los que
 /// fallaron antes por red o caída del servicio y ya cumplieron su tiempo de espera.
 /// También envía las comunicaciones de baja pendientes y consulta los tickets que SUNAT aún procesa.
+/// Las boletas que van por resumen diario se informan desde el día siguiente a su emisión: un resumen por fecha.
 /// </summary>
 public sealed class EnvioAutomatico(
     IServiceScopeFactory scopes, IOptions<OpcionesSunat> opciones, ILogger<EnvioAutomatico> logger)
@@ -75,6 +76,50 @@ public sealed class EnvioAutomatico(
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 logger.LogError(ex, "No se pudo procesar la comunicación de baja {Id}", id);
+            }
+        }
+
+        await InformarResumenesAsync(ct);
+    }
+
+    private async Task InformarResumenesAsync(CancellationToken ct)
+    {
+        List<DateOnly> fechas;
+        using (var scope = scopes.CreateScope())
+            fechas = await scope.ServiceProvider.GetRequiredService<EnviarResumenDiario>().FechasPendientesAsync(ct);
+
+        foreach (var fecha in fechas)
+        {
+            using var scope = scopes.CreateScope();
+            try
+            {
+                // Solo se crea y firma: el envío va con los demás resúmenes pendientes, justo debajo.
+                var resumen = await scope.ServiceProvider.GetRequiredService<EnviarResumenDiario>()
+                    .CrearAsync(fecha, incluirErrores: false, ct);
+                if (resumen is not null)
+                    logger.LogInformation("Resumen diario {Resumen} creado con {Lineas} comprobantes del {Fecha}",
+                        resumen.Identificador, resumen.Lineas.Count, fecha);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(ex, "No se pudo crear el resumen diario de las boletas del {Fecha}", fecha);
+            }
+        }
+
+        List<int> resumenes;
+        using (var scope = scopes.CreateScope())
+            resumenes = await scope.ServiceProvider.GetRequiredService<ProcesarResumen>().PendientesAsync(LotePorRonda, ct);
+
+        foreach (var id in resumenes)
+        {
+            using var scope = scopes.CreateScope();
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<ProcesarResumen>().EjecutarAsync(id, soloSiVencido: true, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(ex, "No se pudo procesar el resumen diario {Id}", id);
             }
         }
     }

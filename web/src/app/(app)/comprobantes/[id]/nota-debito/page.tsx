@@ -19,12 +19,13 @@ export default function NuevaNotaDebito({ params }: PageProps<"/comprobantes/[id
 async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota-debito">, "params">) {
   const { id } = await params;
   if (!/^\d+$/.test(id)) notFound();
-  const [c, series] = await Promise.all([
+  const [c, series, emisor] = await Promise.all([
     api.comprobante(Number(id)).catch((e) => {
       if (e instanceof ErrorApi && e.status === 404) notFound();
       throw e;
     }),
     api.series(),
+    api.emisor(),
   ]);
   if (c.tipo !== "Factura" && c.tipo !== "Boleta") notFound();
 
@@ -56,7 +57,7 @@ async function Contenido({ params }: Pick<PageProps<"/comprobantes/[id]/nota-deb
       ) : !serie ? (
         <Aviso>No hay una serie de notas de débito que empiece con {c.numero[0]}.</Aviso>
       ) : (
-        <FormularioNotaDebito comprobanteId={c.id} serie={serie} moneda={c.moneda} />
+        <FormularioNotaDebito comprobanteId={c.id} serie={serie} moneda={c.moneda} porResumen={emisor.envioBoletas === "ResumenDiario" && c.numero.startsWith("B")} />
       )}
     </>
   );

@@ -29,10 +29,13 @@ export function FormularioEmision({
   series,
   clientes,
   productos,
+  boletasPorResumen,
 }: {
   series: Serie[];
   clientes: Cliente[];
   productos: Producto[];
+  /** La empresa informa las boletas en el resumen diario: no se envían al emitir. */
+  boletasPorResumen: boolean;
 }) {
   const idBase = useId();
   const [serie, setSerie] = useState(series[0]?.codigo ?? "");
@@ -48,6 +51,7 @@ export function FormularioEmision({
 
   const serieActual = series.find((s) => s.codigo === serie);
   const esFactura = serieActual?.tipo === "Factura";
+  const vaPorResumen = !esFactura && boletasPorResumen;
   const clientesPermitidos = esFactura ? clientes.filter((c) => c.tipoDocumento === "Ruc") : clientes;
   const cliente = clientes.find((c) => c.id === clienteId);
 
@@ -116,7 +120,7 @@ export function FormularioEmision({
         serie,
         clienteId: Number(clienteId),
         items: calculo.filas.map((f) => ({ productoId: f.producto!.id, cantidad: f.cantidad })),
-        enviarAhora,
+        enviarAhora: enviarAhora && !vaPorResumen,
       });
       if (r?.error) setError(r.error);
     });
@@ -326,18 +330,28 @@ export function FormularioEmision({
 
           {boletaSinDocumentoExcedida && <Aviso>{avisoBoleta}</Aviso>}
 
-          <label className="flex items-start gap-2 text-sm text-texto">
-            <input
-              type="checkbox"
-              className="mt-0.5 accent-tinta"
-              checked={enviarAhora}
-              onChange={(e) => setEnviarAhora(e.target.checked)}
-            />
-            <span>
-              Enviar a SUNAT al emitir
-              <span className="block text-[13px] text-texto-suave">Si no, se envía automáticamente en unos segundos.</span>
-            </span>
-          </label>
+          {vaPorResumen ? (
+            <p className="text-sm text-texto-suave">
+              Va a SUNAT en el resumen diario de hoy, junto con las demás boletas. Se envía desde{" "}
+              <Link href="/resumenes" className="enlace">
+                Resumen diario
+              </Link>{" "}
+              o, mañana, automáticamente.
+            </p>
+          ) : (
+            <label className="flex items-start gap-2 text-sm text-texto">
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-tinta"
+                checked={enviarAhora}
+                onChange={(e) => setEnviarAhora(e.target.checked)}
+              />
+              <span>
+                Enviar a SUNAT al emitir
+                <span className="block text-[13px] text-texto-suave">Si no, se envía automáticamente en unos segundos.</span>
+              </span>
+            </label>
+          )}
 
           {error && <Aviso>{error}</Aviso>}
 

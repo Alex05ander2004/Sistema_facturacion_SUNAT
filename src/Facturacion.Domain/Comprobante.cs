@@ -225,6 +225,15 @@ public sealed class Comprobante
     /// </summary>
     public bool BajaEnCurso { get; private set; }
 
+    /// <summary>
+    /// Se informa a SUNAT en un resumen diario (RC, estado 1) y no por su cuenta con sendBill. Solo boletas y sus
+    /// notas; se fija al emitirlo según el ajuste de la empresa.
+    /// </summary>
+    public bool PorResumen { get; private set; }
+
+    /// <summary>Va en un resumen diario que SUNAT todavía no resolvió: no entra en otro.</summary>
+    public bool ResumenEnCurso { get; private set; }
+
     /// <summary>Tras estos intentos fallidos el envío automático se detiene y el comprobante pasa a Error.</summary>
     public const int MaximoIntentos = 10;
 
@@ -525,6 +534,69 @@ public sealed class Comprobante
 
     internal void RevertirBaja() => BajaEnCurso = false;
 
+    /// <summary>
+    /// Marca una boleta (o nota de boleta) recién emitida para informarla en el resumen diario en lugar de enviarla sola.
+    /// </summary>
+    public void InformarPorResumen()
+    {
+        if (Serie[0] != 'B')
+            throw new DomainException($"Solo las boletas y sus notas se informan en el resumen diario; {Numero} no.");
+        if (Estado != EstadoSunat.Pendiente || IntentosEnvio > 0)
+            throw new DomainException($"{Numero} ya fue enviado a SUNAT: no puede pasar al resumen diario.");
+        PorResumen = true;
+    }
+
+    /// <summary>Aplica el ajuste de la empresa al emitir: las boletas y sus notas pueden ir al resumen diario.</summary>
+    public void AplicarModoEnvio(ModoEnvioBoletas modo)
+    {
+        if (modo == ModoEnvioBoletas.ResumenDiario && Serie[0] == 'B')
+            InformarPorResumen();
+    }
+
+    /// <summary>Puede ir en un resumen nuevo: pendiente o en error tras un resumen fallido, y sin otro resumen en curso.</summary>
+    public bool PorInformarEnResumen => PorResumen && !ResumenEnCurso && Estado is EstadoSunat.Pendiente or EstadoSunat.Error;
+
+    internal void IncluirEnResumen(string identificador)
+    {
+        if (!PorResumen)
+            throw new DomainException($"{Numero} se envía por su cuenta, no en el resumen diario.");
+        if (ResumenEnCurso)
+            throw new DomainException($"{Numero} ya va en un resumen diario en curso.");
+        if (Estado is not (EstadoSunat.Pendiente or EstadoSunat.Error))
+            throw new DomainException($"{Numero} ya tiene respuesta definitiva de SUNAT (estado {Estado}).");
+        ResumenEnCurso = true;
+        Estado = EstadoSunat.Pendiente;
+        DescripcionRespuestaSunat = $"Va en el resumen diario {identificador}.";
+        ProximoIntento = null;
+    }
+
+    /// <summary>SUNAT aceptó el resumen: el comprobante queda informado y guarda la constancia del resumen.</summary>
+    internal void ConfirmarResumen(string identificador, ResultadoEnvio resultado, DateTimeOffset ahora)
+    {
+        ResumenEnCurso = false;
+        Estado = EstadoSunat.Aceptado;
+        CodigoRespuestaSunat = resultado.Codigo;
+        DescripcionRespuestaSunat = Recortar($"Informado en el resumen diario {identificador}. {resultado.Descripcion}", 1000);
+        ObservacionesSunat = resultado.Observaciones.Count == 0 ? null : string.Join('\n', resultado.Observaciones);
+        Cdr = resultado.Cdr;
+        FechaRespuestaSunat = ahora;
+        ProximoIntento = null;
+    }
+
+    /// <summary>
+    /// El resumen no se completó (rechazado o sin respuesta): el comprobante queda en Error, fuera de todo resumen,
+    /// y puede ir en uno nuevo cuando se corrija la causa.
+    /// </summary>
+    internal void FallarResumen(string identificador, string? codigo, string descripcion, DateTimeOffset ahora)
+    {
+        ResumenEnCurso = false;
+        Estado = EstadoSunat.Error;
+        CodigoRespuestaSunat = codigo;
+        DescripcionRespuestaSunat = Recortar($"El resumen diario {identificador} no se completó: {descripcion}", 1000);
+        FechaRespuestaSunat = ahora;
+        ProximoIntento = null;
+    }
+
     private static decimal ValidarImporte(decimal? importe, string de)
     {
         if (importe is not { } valor || valor <= 0)
@@ -568,6 +640,8 @@ public sealed class Comprobante
     {
         if (Estado != EstadoSunat.Pendiente)
             throw new DomainException($"El comprobante {Numero} ya fue enviado a SUNAT (estado {Estado}).");
+        if (PorResumen)
+            throw new DomainException($"{Numero} se informa a SUNAT en el resumen diario, no por su cuenta.");
 
         IntentosEnvio++;
         CodigoRespuestaSunat = resultado.Codigo;

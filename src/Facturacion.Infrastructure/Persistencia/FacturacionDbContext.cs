@@ -14,6 +14,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
     public DbSet<Comprobante> Comprobantes => Set<Comprobante>();
     public DbSet<Usuario> Usuarios => Set<Usuario>();
     public DbSet<ComunicacionBaja> Bajas => Set<ComunicacionBaja>();
+    public DbSet<ResumenDiario> Resumenes => Set<ResumenDiario>();
 
     public async Task<T> ConSerieBloqueadaAsync<T>(
         string codigoSerie, Func<Serie, Task<T>> operacion, CancellationToken ct = default)
@@ -62,6 +63,21 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
         await Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({clave})", ct);
     }
 
+    public async Task<T> EnTransaccionAsync<T>(Func<Task<T>> operacion, CancellationToken ct = default)
+    {
+        await using var transaccion = await Database.BeginTransactionAsync(ct);
+        var resultado = await operacion();
+        await transaccion.CommitAsync(ct);
+        return resultado;
+    }
+
+    public async Task BloquearResumenAsync(int id, CancellationToken ct = default)
+    {
+        if (Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El bloqueo de un resumen solo dura dentro de una transacción.");
+        await Database.ExecuteSqlAsync($"SELECT 1 FROM resumenes_diarios WHERE \"Id\" = {id} FOR UPDATE", ct);
+    }
+
     /// <summary>Separa estas claves de bloqueo de cualquier otra que se use en la base.</summary>
     private const long ClaveBloqueoBajas = 0x5241_0000_0000; // "RA"
 
@@ -82,6 +98,8 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.ToTable("emisores");
             e.Property(x => x.Ruc).HasMaxLength(11).IsFixedLength();
             e.Property(x => x.Ubigeo).HasMaxLength(6).IsFixedLength();
+            e.Property(x => x.EnvioBoletas).HasConversion<string>().HasMaxLength(20)
+                .HasDefaultValue(ModoEnvioBoletas.Individual).HasSentinel(ModoEnvioBoletas.Individual);
         });
 
         b.Entity<Cliente>(e =>
@@ -143,6 +161,9 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Property(x => x.TotalExonerado).HasPrecision(12, 2);
             e.Property(x => x.TotalInafecto).HasPrecision(12, 2);
             e.Property(x => x.SustentoNota).HasMaxLength(Comprobante.LargoMaximoSustento);
+            e.Ignore(x => x.PorInformarEnResumen);
+            // Para que el envío automático encuentre las boletas por informar en el resumen diario.
+            e.HasIndex(x => new { x.PorResumen, x.Estado, x.FechaEmision });
 
             e.OwnsMany(x => x.Lineas, l =>
             {
@@ -178,6 +199,34 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Ignore(x => x.Identificador);
             e.Ignore(x => x.ComprobanteNumero);
             e.Ignore(x => x.EnCurso);
+        });
+
+        b.Entity<ResumenDiario>(e =>
+        {
+            e.ToTable("resumenes_diarios");
+            // RC-AAAAMMDD-N no se repite entre resúmenes; con los resúmenes de baja lo cuida el bloqueo del día.
+            e.HasIndex(x => new { x.Fecha, x.Correlativo }).IsUnique();
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Ticket).HasMaxLength(50);
+            e.Property(x => x.CodigoRespuesta).HasMaxLength(10);
+            e.Property(x => x.DescripcionRespuesta).HasMaxLength(1000);
+            e.HasIndex(x => new { x.Estado, x.ProximoIntento });
+            e.Ignore(x => x.Identificador);
+            e.Ignore(x => x.EnCurso);
+
+            e.OwnsMany(x => x.Lineas, l =>
+            {
+                l.ToTable("resumen_diario_lineas");
+                l.WithOwner().HasForeignKey("ResumenId");
+                l.HasKey(x => x.Id);
+                l.HasOne<Comprobante>().WithMany().HasForeignKey(x => x.ComprobanteId).OnDelete(DeleteBehavior.Restrict);
+                l.HasIndex(x => x.ComprobanteId);
+                l.Property(x => x.ComprobanteSerie).HasMaxLength(4).IsFixedLength();
+                l.Property(x => x.Moneda).HasMaxLength(3).IsFixedLength();
+                l.Property(x => x.Total).HasPrecision(12, 2);
+                l.Ignore(x => x.ComprobanteNumero);
+            });
+            e.Navigation(x => x.Lineas).HasField("_lineas");
         });
     }
 }

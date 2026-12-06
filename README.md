@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 14 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares y operaciones exoneradas e inafectas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 15 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas y envío de boletas por resumen diario. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -188,12 +188,23 @@ Cobran un concepto que se suma a una factura o boleta **aceptada**: no reemplaza
 
 Deja sin efecto un comprobante ya **aceptado** por SUNAT. Desde la web es el botón **Dar de baja** del detalle; el comprobante queda en estado *De baja* con un sello y su PDF lo indica.
 
-- **Por dónde va.** Las facturas y sus notas (series F) van en una comunicación de baja `RA-AAAAMMDD-N` (`VoidedDocuments`), con el motivo. Las boletas y sus notas (series B) van en un resumen diario `RC-AAAAMMDD-N` (`SummaryDocuments` 1.1) con la línea en estado 3, anulado: cliente, importes por tipo de operación (01 gravada, 02 exonerada, 03 inafecta), IGV con su tasa y, en una nota, la boleta que modifica. El resumen no lleva motivo; queda solo en el sistema. Las boletas se siguen informando una por una con `sendBill`: el resumen diario se usa solo para anularlas.
+- **Por dónde va.** Las facturas y sus notas (series F) van en una comunicación de baja `RA-AAAAMMDD-N` (`VoidedDocuments`), con el motivo. Las boletas y sus notas (series B) van en un resumen diario `RC-AAAAMMDD-N` (`SummaryDocuments` 1.1) con la línea en estado 3, anulado: cliente, importes por tipo de operación (01 gravada, 02 exonerada, 03 inafecta), IGV con su tasa y, en una nota, la boleta que modifica. El resumen no lleva motivo; queda solo en el sistema. Las boletas pueden informarse una por una con `sendBill` o, si la empresa lo elige, en el resumen diario (ver la sección siguiente).
 - **Plazo.** Hasta 7 días calendario desde la emisión: una factura del 1 de diciembre se da de baja hasta el 8. Pasado el plazo, se anula con una nota de crédito. El sistema cuenta desde la emisión, la lectura más estricta de la norma: conviene confirmar el plazo vigente con el contador.
 - **Notas primero.** Una factura con notas vigentes no se da de baja: primero se da de baja cada nota. Mientras una baja está en curso, el comprobante no admite notas.
-- **Asíncrona.** RA y RC llevan correlativos separados que empiezan en 1 cada día. Se firman y se envían con `sendSummary`. SUNAT responde con un ticket y el sistema lo consulta con `getStatus`: enseguida y, si SUNAT sigue procesando (código 98), en segundo plano con esperas crecientes. Si SUNAT la rechaza o no se completa, el comprobante sigue vigente y se puede intentar de nuevo.
+- **Asíncrona.** RA y RC llevan correlativos separados que empiezan en 1 cada día; el RC lo comparten las bajas y los resúmenes que informan boletas. Se firman y se envían con `sendSummary`. SUNAT responde con un ticket y el sistema lo consulta con `getStatus`: enseguida y, si SUNAT sigue procesando (código 98), en segundo plano con esperas crecientes. Si SUNAT la rechaza o no se completa, el comprobante sigue vigente y se puede intentar de nuevo.
 - **Concurrencia.** El correlativo del día se toma con un bloqueo de PostgreSQL y un índice único; el comprobante se bloquea al crear y al procesar la baja, así una nota y una baja simultáneas nunca se cruzan.
 - Cada envío da de baja un solo comprobante. El servicio beta de SUNAT aceptó con código 0 bajas de facturas y de notas de débito (RA) y de boletas y notas de débito de boletas, gravadas e inafectas (RC). Sin la tasa del IGV en la línea, SUNAT rechaza el resumen con el error 2992.
+
+### Boletas por resumen diario
+
+Las boletas y sus notas (series B) pueden informarse a SUNAT juntas, una vez por día de emisión, en un resumen diario con las líneas en estado 1 (adicionar), en lugar de enviarse una por una con `sendBill`. Las facturas siempre van una por una.
+
+- **Ajuste de la empresa.** El administrador elige en la web, en **Resumen diario**, entre *una por una* y *en el resumen diario* (`PUT /api/emisor/envio-boletas`). Cada comprobante guarda al emitirse el modo que le tocó: cambiar el ajuste no mueve lo ya emitido.
+- **Cuándo sale.** Desde el día siguiente a la emisión, el envío automático arma y envía un resumen por cada fecha con boletas pendientes. Antes, el botón **Enviar el resumen de hoy** (o `POST /api/resumenes` con la fecha) lo manda cuando se quiera, por ejemplo al cerrar caja; lo que se emita después va en otro resumen.
+- **Qué lleva.** Hasta 500 comprobantes de una misma fecha de emisión (`ReferenceDate`), primero las boletas y luego las notas, cada uno con su cliente, sus importes por tipo de operación, el IGV con su tasa y, en una nota, la boleta que modifica. Puede mezclar soles y dólares: cada línea lleva su moneda. Toma el siguiente `RC-AAAAMMDD-N` del día, compartido con los resúmenes de baja.
+- **Respuesta.** Se envía con `sendSummary` y se consulta el ticket como en las bajas. Si SUNAT lo acepta, cada boleta queda *Aceptada* con la constancia del resumen. Si lo rechaza o no se completa, las boletas quedan en *Error* y fuera de todo resumen: el envío automático no las repite, para no insistir con algo que SUNAT rechaza, y desde la web se vuelven a informar cuando se corrige la causa.
+- **Plazo.** Hasta 7 días calendario desde la emisión. La web muestra el plazo de cada fecha pendiente y lo resalta cuando quedan dos días o menos.
+- Mientras una boleta espera su resumen no admite notas ni baja (todavía no está aceptada), y `POST /api/comprobantes/{id}/enviar` la rechaza con un mensaje que remite al resumen. El servicio beta de SUNAT aceptó con código 0 un resumen con tres boletas (una mixta gravada, exonerada e inafecta, una sin documento y una en dólares) y otro con una nota de crédito de boleta.
 
 ### Operaciones exoneradas e inafectas
 
@@ -231,6 +242,12 @@ El sistema emite en soles (PEN) y en dólares (USD), los códigos del catálogo 
 | `POST` | `/api/comprobantes/{id}/baja` | Da de baja un comprobante aceptado (RA para facturas, RC para boletas) y devuelve el resultado o el ticket |
 | `POST` | `/api/bajas/{id}/procesar` | Envía la comunicación pendiente o consulta su ticket (`getStatus`) |
 | `GET` | `/api/bajas/{id}`, `/api/bajas/{id}/xml`, `/api/bajas/{id}/cdr` | Detalle, XML firmado y constancia de una baja |
+| `PUT` | `/api/emisor/envio-boletas` | Elige si las boletas van una por una o en el resumen diario (solo administradores) |
+| `GET` | `/api/resumenes/por-informar` | Boletas y notas por informar, agrupadas por fecha de emisión, con su plazo |
+| `POST` | `/api/resumenes` | Informa ahora las boletas de una fecha en un resumen diario (estado 1) |
+| `GET` | `/api/resumenes`, `/api/resumenes/{id}` | Resúmenes enviados y el detalle de uno, con sus comprobantes |
+| `POST` | `/api/resumenes/{id}/procesar` | Envía el resumen pendiente o consulta su ticket |
+| `GET` | `/api/resumenes/{id}/xml`, `/api/resumenes/{id}/cdr` | XML firmado y constancia de un resumen |
 | `POST` | `/api/comprobantes/{id}/enviar` | Envía a SUNAT ahora, sin esperar al envío automático |
 | `POST` | `/api/comprobantes/{id}/consultar-cdr` | Pregunta a SUNAT por el CDR de una factura (o su nota) en Error (`getStatusCdr`) |
 | `GET` | `/api/comprobantes/{id}/cdr` | Constancia de recepción de SUNAT (`R-RUC-01-F001-1.zip`) |
@@ -290,9 +307,10 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 12: descuentos por nota de crédito.** Motivos 04 (descuento global) y 05 (descuento por ítem) sobre facturas, con tope en el saldo del comprobante y de cada línea. Probado contra el servicio beta.
 - [x] **Etapa 13: ventas en dólares.** Productos en soles o en dólares; el comprobante, sus notas y sus bajas van en la moneda de sus productos. Probado contra el servicio beta.
 - [x] **Etapa 14: operaciones exoneradas e inafectas.** Productos gravados, exonerados o inafectos; comprobantes mixtos con un subtotal por tributo en el XML; notas, bajas y PDF con cada operación aparte. Probado contra el servicio beta.
-- [ ] **Ideas para seguir:** informar boletas por resumen diario en lugar de una por una, tipo de cambio para boletas en dólares sin documento, exportaciones e IVAP.
+- [x] **Etapa 15: boletas por resumen diario.** Ajuste de la empresa para informar boletas y sus notas en un resumen diario (estado 1), con envío automático desde el día siguiente y botón para enviar el de hoy. Probado contra el servicio beta.
+- [ ] **Ideas para seguir:** tipo de cambio para boletas en dólares sin documento, exportaciones e IVAP.
 
-Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, el envío de boletas por resumen diario (estados 1 y 2) y monedas distintas de soles y dólares.
+Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.
 
 ## Notas sobre SUNAT
 

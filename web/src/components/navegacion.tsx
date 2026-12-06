@@ -8,6 +8,7 @@ type Enlace = { href: string; etiqueta: string; activo: (ruta: string) => boolea
 const ENLACES: Enlace[] = [
   { href: "/", etiqueta: "Comprobantes", activo: (p) => p === "/" || p.startsWith("/comprobantes") },
   { href: "/emitir", etiqueta: "Emitir comprobante", activo: (p) => p.startsWith("/emitir") },
+  { href: "/resumenes", etiqueta: "Resumen diario", activo: (p) => p.startsWith("/resumenes") },
   { href: "/clientes", etiqueta: "Clientes", activo: (p) => p.startsWith("/clientes") },
   { href: "/productos", etiqueta: "Productos", activo: (p) => p.startsWith("/productos") },
   { href: "/usuarios", etiqueta: "Usuarios", activo: (p) => p.startsWith("/usuarios"), soloAdministrador: true },

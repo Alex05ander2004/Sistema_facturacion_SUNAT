@@ -16,8 +16,11 @@ public sealed class EnviarComprobante(IFacturacionDbContext db, IClienteSunat su
     public Task<Comprobante> EjecutarAsync(int id, bool soloSiPendiente = false, CancellationToken ct = default) =>
         db.ConComprobanteBloqueadoAsync(id, async comprobante =>
         {
-            if (comprobante.Estado != EstadoSunat.Pendiente && soloSiPendiente)
+            if ((comprobante.Estado != EstadoSunat.Pendiente || comprobante.PorResumen) && soloSiPendiente)
                 return comprobante;
+            if (comprobante.PorResumen)
+                throw new DomainException(
+                    $"{comprobante.Numero} se informa a SUNAT en el resumen diario de su fecha, no por su cuenta. Envía ese resumen.");
             if (comprobante.Estado != EstadoSunat.Pendiente)
                 throw new DomainException($"El comprobante {comprobante.Numero} ya fue enviado a SUNAT (estado {comprobante.Estado}).");
             if (comprobante.XmlFirmado is null)
@@ -36,7 +39,7 @@ public sealed class EnviarComprobante(IFacturacionDbContext db, IClienteSunat su
     {
         var ahora = reloj.Ahora;
         return db.Comprobantes
-            .Where(c => c.Estado == EstadoSunat.Pendiente && (c.ProximoIntento == null || c.ProximoIntento <= ahora))
+            .Where(c => c.Estado == EstadoSunat.Pendiente && !c.PorResumen && (c.ProximoIntento == null || c.ProximoIntento <= ahora))
             .OrderBy(c => c.Id)
             .Select(c => c.Id)
             .Take(maximo)

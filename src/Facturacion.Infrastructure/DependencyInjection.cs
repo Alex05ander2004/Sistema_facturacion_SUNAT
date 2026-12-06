@@ -43,6 +43,8 @@ public static class DependencyInjection
         services.AddScoped<ConsultarCdr>();
         services.AddScoped<ProcesarBaja>();
         services.AddScoped<DarDeBaja>();
+        services.AddScoped<ProcesarResumen>();
+        services.AddScoped<EnviarResumenDiario>();
         services.AddHostedService<EnvioAutomatico>();
         return services;
     }

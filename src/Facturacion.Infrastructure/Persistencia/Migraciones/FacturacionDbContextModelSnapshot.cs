@@ -130,6 +130,9 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                     b.Property<string>("ObservacionesSunat")
                         .HasColumnType("text");
 
+                    b.Property<bool>("PorResumen")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset?>("ProximoIntento")
                         .HasColumnType("timestamp with time zone");
 
@@ -145,6 +148,9 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
 
                     b.Property<int?>("ReferenciaTipo")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("ResumenEnCurso")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Serie")
                         .IsRequired()
@@ -190,6 +196,8 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
 
                     b.HasIndex("Serie", "Correlativo")
                         .IsUnique();
+
+                    b.HasIndex("PorResumen", "Estado", "FechaEmision");
 
                     b.ToTable("comprobantes", (string)null);
                 });
@@ -303,6 +311,13 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("EnvioBoletas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Individual");
+
                     b.Property<string>("NombreComercial")
                         .IsRequired()
                         .HasColumnType("text");
@@ -379,6 +394,68 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .IsUnique();
 
                     b.ToTable("productos", (string)null);
+                });
+
+            modelBuilder.Entity("Facturacion.Domain.ResumenDiario", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<byte[]>("Cdr")
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("CodigoRespuesta")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("Correlativo")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DescripcionRespuesta")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly>("Fecha")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("FechaEmision")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset?>("FechaRespuesta")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Observaciones")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("ProximoIntento")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Ticket")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("XmlFirmado")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Estado", "ProximoIntento");
+
+                    b.HasIndex("Fecha", "Correlativo")
+                        .IsUnique();
+
+                    b.ToTable("resumenes_diarios", (string)null);
                 });
 
             modelBuilder.Entity("Facturacion.Domain.Serie", b =>
@@ -548,6 +625,68 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .HasForeignKey("ComprobanteId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Facturacion.Domain.ResumenDiario", b =>
+                {
+                    b.OwnsMany("Facturacion.Domain.ResumenDiarioLinea", "Lineas", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("integer");
+
+                            NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b1.Property<int>("Id"));
+
+                            b1.Property<int>("ComprobanteCorrelativo")
+                                .HasColumnType("integer");
+
+                            b1.Property<int>("ComprobanteId")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("ComprobanteSerie")
+                                .IsRequired()
+                                .HasMaxLength(4)
+                                .HasColumnType("character(4)")
+                                .IsFixedLength();
+
+                            b1.Property<int>("ComprobanteTipo")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("Moneda")
+                                .IsRequired()
+                                .HasMaxLength(3)
+                                .HasColumnType("character(3)")
+                                .IsFixedLength();
+
+                            b1.Property<int>("Orden")
+                                .HasColumnType("integer");
+
+                            b1.Property<int>("ResumenId")
+                                .HasColumnType("integer");
+
+                            b1.Property<decimal>("Total")
+                                .HasPrecision(12, 2)
+                                .HasColumnType("numeric(12,2)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ComprobanteId");
+
+                            b1.HasIndex("ResumenId");
+
+                            b1.ToTable("resumen_diario_lineas", (string)null);
+
+                            b1.HasOne("Facturacion.Domain.Comprobante", null)
+                                .WithMany()
+                                .HasForeignKey("ComprobanteId")
+                                .OnDelete(DeleteBehavior.Restrict)
+                                .IsRequired();
+
+                            b1.WithOwner()
+                                .HasForeignKey("ResumenId");
+                        });
+
+                    b.Navigation("Lineas");
                 });
 #pragma warning restore 612, 618
         }

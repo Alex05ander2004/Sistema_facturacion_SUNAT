@@ -38,6 +38,7 @@ app.MapSesiones();
 app.MapCatalogos();
 app.MapComprobantes();
 app.MapBajas();
+app.MapResumenes();
 
 if (app.Configuration.GetValue("BaseDeDatos:MigrarAlIniciar", false))
 {
