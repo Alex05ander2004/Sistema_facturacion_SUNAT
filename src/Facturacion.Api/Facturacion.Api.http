@@ -29,6 +29,19 @@ Content-Type: application/json
   "moneda": "USD"
 }
 
+### Registrar un producto exonerado del IGV (su precio es el valor: no lleva IGV)
+POST {{api}}/api/productos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "codigo": "PAP-002",
+  "descripcion": "Papa amarilla 1 kg",
+  "unidadMedida": "NIU",
+  "valorUnitario": 4.50,
+  "afectacion": "Exonerado"
+}
+
 ### Clientes
 GET {{api}}/api/clientes
 Authorization: Bearer {{token}}

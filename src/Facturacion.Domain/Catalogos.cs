@@ -25,6 +25,8 @@ public enum Afectacion
 {
     /// <summary>Gravado, operación onerosa: lleva IGV.</summary>
     Gravado = 10,
+    /// <summary>Exonerado, operación onerosa: la ley lo libera del IGV (apéndice I de la Ley del IGV, Amazonía...).</summary>
+    Exonerado = 20,
     /// <summary>Inafecto, operación onerosa: no lleva IGV.</summary>
     Inafecto = 30,
 }
@@ -98,9 +100,25 @@ public static class Catalogos
 
     public static string Codigo(this Afectacion afectacion) => ((int)afectacion).ToString();
 
+    public static string Descripcion(this Afectacion afectacion) => afectacion switch
+    {
+        Afectacion.Exonerado => "Exonerado",
+        Afectacion.Inafecto => "Inafecto",
+        _ => "Gravado",
+    };
+
+    /// <summary>Precio con IGV a partir del valor sin IGV: solo lo gravado lleva IGV.</summary>
+    public static decimal PrecioDesde(this Afectacion afectacion, decimal valorUnitario) =>
+        Montos.Redondear(afectacion == Afectacion.Gravado ? valorUnitario * (1 + Montos.TasaIgv) : valorUnitario);
+
+    /// <summary>IGV de un valor de venta según la afectación.</summary>
+    public static decimal IgvDe(this Afectacion afectacion, decimal valorVenta) =>
+        afectacion == Afectacion.Gravado ? Montos.Redondear(valorVenta * Montos.TasaIgv) : 0m;
+
     /// <summary>Catálogo 05: tributo que corresponde a cada afectación (código, nombre, código internacional).</summary>
     public static (string Id, string Nombre, string TipoInternacional) Tributo(this Afectacion afectacion) => afectacion switch
     {
+        Afectacion.Exonerado => ("9997", "EXO", "VAT"),
         Afectacion.Inafecto => ("9998", "INA", "FRE"),
         _ => (TributoIgv, "IGV", "VAT"),
     };

@@ -98,8 +98,9 @@ public sealed class GeneradorXmlBaja : IGeneradorXmlBaja
                 : null,
             new XElement(Cac + "Status", new XElement(Cbc + "ConditionCode", EstadoAnulado)),
             Monto(Sac + "TotalAmount", c.Total, moneda),
-            // Importes por tipo de operación (catálogo 11): 01 gravadas, 03 inafectas.
-            c.TotalGravado > 0 || c.TotalInafecto == 0 ? Pago(c.TotalGravado, "01", moneda) : null,
+            // Importes por tipo de operación (catálogo 11): 01 gravadas, 02 exoneradas, 03 inafectas.
+            c.TotalGravado > 0 || c.TotalExonerado + c.TotalInafecto == 0 ? Pago(c.TotalGravado, "01", moneda) : null,
+            c.TotalExonerado > 0 ? Pago(c.TotalExonerado, "02", moneda) : null,
             c.TotalInafecto > 0 ? Pago(c.TotalInafecto, "03", moneda) : null,
             new XElement(Cac + "TaxTotal",
                 Monto(Cbc + "TaxAmount", c.TotalIgv, moneda),

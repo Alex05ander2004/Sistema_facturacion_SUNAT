@@ -111,6 +111,23 @@ export const MOTIVOS_NOTA = {
   },
 } as const;
 
+/** Afectación al IGV (catálogo 07). `operacion` es la fila del resumen de totales. */
+export const AFECTACIONES = {
+  Gravado: { codigo: "10", nombre: "Gravado", operacion: "Op. gravada", ayuda: "Lleva IGV (18 %)." },
+  Exonerado: {
+    codigo: "20",
+    nombre: "Exonerado",
+    operacion: "Op. exonerada",
+    ayuda: "La ley lo libera del IGV: libros, papa y otros productos agrícolas frescos, ventas en la Amazonía.",
+  },
+  Inafecto: {
+    codigo: "30",
+    nombre: "Inafecto",
+    operacion: "Op. inafecta",
+    ayuda: "Fuera del IGV: servicios educativos, transferencia de bienes usados por no habituales.",
+  },
+} as const;
+
 /** Motivos del catálogo 10 que emite el sistema. `afectacion` es la sugerida al agregar un concepto. */
 export const MOTIVOS_DEBITO = {
   InteresesMora: {

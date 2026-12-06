@@ -2,7 +2,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 13 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas y ventas en dólares. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 14 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares y operaciones exoneradas e inafectas. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 ## Qué resuelve
 
@@ -17,6 +17,7 @@ Un pequeño negocio necesita emitir comprobantes que SUNAT acepte. Eso implica m
 - **Notas de crédito.** Una venta aceptada no se edita: se corrige con una nota de crédito que la anula, devuelve parte de ella o le hace un descuento, sin acreditar nunca más de lo vendido (ver abajo).
 - **Notas de débito.** Los intereses por mora, un aumento de precio o una penalidad se cobran con una nota de débito sobre el comprobante, sin tocarlo.
 - **Bajas.** Un comprobante que no debió emitirse se da de baja ante SUNAT dentro de los 7 días siguientes, sin emitir una nota de crédito: las facturas con una comunicación de baja y las boletas con el resumen diario.
+- **Gravado, exonerado o inafecto.** Cada producto indica su afectación al IGV; solo lo gravado lleva IGV y un comprobante puede mezclarlas (ver abajo).
 - **Soles o dólares.** Cada producto se vende en una moneda; el comprobante toma la de sus productos y no las mezcla (ver abajo).
 - **Comprobante inmutable.** Se guarda una copia de los datos del cliente y del producto al momento de emitir: editar un precio después no cambia comprobantes pasados.
 
@@ -69,7 +70,7 @@ npm --prefix web install
 npm --prefix web run dev
 ```
 
-La web queda en <http://localhost:3000>. La API sola, en <http://localhost:5176>: es la documentación interactiva (Scalar), desde donde puedes probar cada endpoint. Al arrancar en desarrollo se aplican las migraciones y se cargan datos de prueba ficticios: una empresa emisora, sus series, cuatro productos (uno en dólares) y tres clientes.
+La web queda en <http://localhost:3000>. La API sola, en <http://localhost:5176>: es la documentación interactiva (Scalar), desde donde puedes probar cada endpoint. Al arrancar en desarrollo se aplican las migraciones y se cargan datos de prueba ficticios: una empresa emisora, sus series, seis productos (uno en dólares, uno exonerado y uno inafecto) y tres clientes.
 
 Para entrar usa el administrador de desarrollo definido en [`appsettings.Development.json`](src/Facturacion.Api/appsettings.Development.json) (`Autenticacion:AdministradorInicial`). Se crea solo la primera vez, cuando la base no tiene usuarios. Cambia su contraseña en **Mi cuenta**.
 
@@ -179,7 +180,7 @@ Cobran un concepto que se suma a una factura o boleta **aceptada**: no reemplaza
 | 03 | Penalidades / otros conceptos |
 
 - **Conceptos libres.** Cada nota lleva uno o más conceptos con descripción, cantidad y valor unitario sin IGV; no salen del catálogo de productos.
-- **Gravado o inafecto, sin valor por defecto.** Quien emite decide en cada concepto si lleva IGV (afectación 10) o no (afectación 30). La pantalla no deja emitir hasta que se elija: los intereses moratorios y las penalidades suelen ser inafectos, pero eso lo confirma el contador del negocio.
+- **Gravado, exonerado o inafecto, sin valor por defecto.** Quien emite decide en cada concepto si lleva IGV (afectación 10) o no (20, exonerado; 30, inafecto). La pantalla no deja emitir hasta que se elija: los intereses moratorios y las penalidades suelen ser inafectos, pero eso lo confirma el contador del negocio.
 - **Serie.** FD01 para facturas y BD01 para boletas; la migración las crea.
 - El XML es un `DebitNote` UBL 2.1: los totales van en `RequestedMonetaryTotal`, las líneas son `DebitNoteLine` con `DebitedQuantity` y lo inafecto suma en un subtotal aparte (tributo 9998, INA). El servicio beta de SUNAT aceptó notas gravadas, inafectas y mixtas, sobre factura y sobre boleta, con código 0.
 
@@ -187,12 +188,23 @@ Cobran un concepto que se suma a una factura o boleta **aceptada**: no reemplaza
 
 Deja sin efecto un comprobante ya **aceptado** por SUNAT. Desde la web es el botón **Dar de baja** del detalle; el comprobante queda en estado *De baja* con un sello y su PDF lo indica.
 
-- **Por dónde va.** Las facturas y sus notas (series F) van en una comunicación de baja `RA-AAAAMMDD-N` (`VoidedDocuments`), con el motivo. Las boletas y sus notas (series B) van en un resumen diario `RC-AAAAMMDD-N` (`SummaryDocuments` 1.1) con la línea en estado 3, anulado: cliente, importes por tipo de operación (01 gravada, 03 inafecta), IGV con su tasa y, en una nota, la boleta que modifica. El resumen no lleva motivo; queda solo en el sistema. Las boletas se siguen informando una por una con `sendBill`: el resumen diario se usa solo para anularlas.
+- **Por dónde va.** Las facturas y sus notas (series F) van en una comunicación de baja `RA-AAAAMMDD-N` (`VoidedDocuments`), con el motivo. Las boletas y sus notas (series B) van en un resumen diario `RC-AAAAMMDD-N` (`SummaryDocuments` 1.1) con la línea en estado 3, anulado: cliente, importes por tipo de operación (01 gravada, 02 exonerada, 03 inafecta), IGV con su tasa y, en una nota, la boleta que modifica. El resumen no lleva motivo; queda solo en el sistema. Las boletas se siguen informando una por una con `sendBill`: el resumen diario se usa solo para anularlas.
 - **Plazo.** Hasta 7 días calendario desde la emisión: una factura del 1 de diciembre se da de baja hasta el 8. Pasado el plazo, se anula con una nota de crédito. El sistema cuenta desde la emisión, la lectura más estricta de la norma: conviene confirmar el plazo vigente con el contador.
 - **Notas primero.** Una factura con notas vigentes no se da de baja: primero se da de baja cada nota. Mientras una baja está en curso, el comprobante no admite notas.
 - **Asíncrona.** RA y RC llevan correlativos separados que empiezan en 1 cada día. Se firman y se envían con `sendSummary`. SUNAT responde con un ticket y el sistema lo consulta con `getStatus`: enseguida y, si SUNAT sigue procesando (código 98), en segundo plano con esperas crecientes. Si SUNAT la rechaza o no se completa, el comprobante sigue vigente y se puede intentar de nuevo.
 - **Concurrencia.** El correlativo del día se toma con un bloqueo de PostgreSQL y un índice único; el comprobante se bloquea al crear y al procesar la baja, así una nota y una baja simultáneas nunca se cruzan.
 - Cada envío da de baja un solo comprobante. El servicio beta de SUNAT aceptó con código 0 bajas de facturas y de notas de débito (RA) y de boletas y notas de débito de boletas, gravadas e inafectas (RC). Sin la tasa del IGV en la línea, SUNAT rechaza el resumen con el error 2992.
+
+### Operaciones exoneradas e inafectas
+
+Cada producto lleva su afectación al IGV (catálogo 07): gravado (10), exonerado (20) o inafecto (30).
+
+- **Solo lo gravado lleva IGV.** En un producto exonerado o inafecto el precio de venta es el valor: la pantalla de productos pide el precio sin IGV y no lo divide entre 1.18.
+- **Se pueden mezclar.** Una factura o boleta puede llevar líneas gravadas, exoneradas e inafectas. Los totales se separan en Op. gravada, Op. exonerada y Op. inafecta, en la web, en el PDF y en el XML.
+- **XML.** Cada línea lleva su código de afectación (`TaxExemptionReasonCode`) y su tributo: 1000 IGV, 9997 EXO o 9998 INA. El documento suma un subtotal por tributo presente; el de IGV va aunque sea cero solo si no hay nada exonerado ni inafecto.
+- **Notas y bajas.** Una nota de crédito que devuelve o descuenta una línea exonerada o inafecta no acredita IGV. Un concepto de nota de débito puede ser exonerado. En el resumen diario, lo exonerado va con el tipo de operación 02. Un descuento global sobre un comprobante que mezcla afectaciones se rechaza: hay que descontar cada línea.
+- **Quién decide.** El sistema no sabe si un bien está en el apéndice I de la Ley del IGV ni si el emisor está en la Amazonía: la afectación la elige quien registra el producto, de preferencia con su contador.
+- El servicio beta de SUNAT aceptó con código 0 y sin observaciones facturas mixtas y solo exoneradas, una boleta mixta, notas de crédito (devolución de una línea exonerada, descuento a una inafecta, descuento global sobre una exonerada), una nota de débito exonerada, una comunicación de baja y un resumen diario.
 
 ### Monedas
 
@@ -277,9 +289,10 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 11: resumen diario para anular boletas.** Boletas y sus notas se dan de baja con un resumen diario en estado 3, con su propio correlativo diario RC. Probado contra el servicio beta.
 - [x] **Etapa 12: descuentos por nota de crédito.** Motivos 04 (descuento global) y 05 (descuento por ítem) sobre facturas, con tope en el saldo del comprobante y de cada línea. Probado contra el servicio beta.
 - [x] **Etapa 13: ventas en dólares.** Productos en soles o en dólares; el comprobante, sus notas y sus bajas van en la moneda de sus productos. Probado contra el servicio beta.
-- [ ] **Ideas para seguir:** informar boletas por resumen diario en lugar de una por una, operaciones exoneradas o inafectas, tipo de cambio para boletas en dólares sin documento.
+- [x] **Etapa 14: operaciones exoneradas e inafectas.** Productos gravados, exonerados o inafectos; comprobantes mixtos con un subtotal por tributo en el XML; notas, bajas y PDF con cada operación aparte. Probado contra el servicio beta.
+- [ ] **Ideas para seguir:** informar boletas por resumen diario en lugar de una por una, tipo de cambio para boletas en dólares sin documento, exportaciones e IVAP.
 
-Alcance actual: ventas internas gravadas con IGV en soles o dólares; en notas de débito, conceptos gravados o inafectos. Quedan fuera, por ahora, las ventas exoneradas o inafectas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, el envío de boletas por resumen diario (estados 1 y 2) y monedas distintas de soles y dólares.
+Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, el envío de boletas por resumen diario (estados 1 y 2) y monedas distintas de soles y dólares.
 
 ## Notas sobre SUNAT
 

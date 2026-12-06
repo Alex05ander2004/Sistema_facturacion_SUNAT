@@ -13,6 +13,8 @@ internal static class Semilla
     public const int Cafe = 1;          // S/ 8.00 con IGV
     public const int Catering = 3;      // S/ 100.00 con IGV
     public const int Licencia = 4;      // US$ 100.00 con IGV
+    public const int Libro = 5;         // S/ 45.00, exonerado
+    public const int Taller = 6;        // S/ 120.00, inafecto
     public const int ClienteRuc = 1;
     public const int ClienteDni = 2;
     public const int ClientesVarios = 3;
@@ -31,6 +33,44 @@ public class EmisionTests(ApiDePrueba api)
         var series = await http.GetFromJsonAsync<JsonElement>("/api/series");
         return series.EnumerateArray().Single(s => s.GetProperty("codigo").GetString() == serie)
             .GetProperty("ultimoCorrelativo").GetInt32();
+    }
+
+    [Fact]
+    public async Task Emite_con_lineas_gravadas_exoneradas_e_inafectas()
+    {
+        using var http = await api.ClienteConSesionAsync();
+
+        var r = await http.PostAsJsonAsync("/api/comprobantes", new
+        {
+            serie = "F001", clienteId = Semilla.ClienteRuc,
+            items = new[]
+            {
+                new { productoId = Semilla.Cafe, cantidad = 1m },
+                new { productoId = Semilla.Libro, cantidad = 2m },
+                new { productoId = Semilla.Taller, cantidad = 1m },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var c = await Leer(r);
+        Assert.Equal(90m, c.GetProperty("totalExonerado").GetDecimal());
+        Assert.Equal(120m, c.GetProperty("totalInafecto").GetDecimal());
+        Assert.Equal(1.22m, c.GetProperty("totalIgv").GetDecimal());
+        Assert.Equal(218m, c.GetProperty("total").GetDecimal());
+        Assert.Equal("Exonerado", c.GetProperty("lineas")[1].GetProperty("afectacion").GetString());
+        var xml = await http.GetStringAsync($"/api/comprobantes/{c.GetProperty("id").GetInt32()}/xml");
+        Assert.Contains("<cbc:ID>9997</cbc:ID>", xml);
+        Assert.Contains("<cbc:ID>9998</cbc:ID>", xml);
+
+        var nuevo = await http.PostAsJsonAsync("/api/productos", new
+        {
+            codigo = "EXO-" + Guid.NewGuid().ToString("N")[..6], descripcion = "Papa amarilla", unidadMedida = "NIU",
+            valorUnitario = 4m, afectacion = "Exonerado",
+        });
+        Assert.Equal(HttpStatusCode.Created, nuevo.StatusCode);
+        var producto = await Leer(nuevo);
+        Assert.Equal("Exonerado", producto.GetProperty("afectacion").GetString());
+        Assert.Equal(4m, producto.GetProperty("precioUnitario").GetDecimal());
     }
 
     [Fact]

@@ -56,9 +56,10 @@ export function FormularioNotaDebito({
     const suma = (af: Afectacion) =>
       redondear(filas.reduce((s, f, i) => s + (conceptos[i].afectacion === af ? f.valorVenta : 0), 0));
     const gravado = suma("Gravado");
+    const exonerado = suma("Exonerado");
     const inafecto = suma("Inafecto");
     const igv = redondear(filas.reduce((s, f) => s + f.igv, 0));
-    return { filas, gravado, inafecto, igv, total: redondear(gravado + inafecto + igv) };
+    return { filas, gravado, exonerado, inafecto, igv, total: redondear(gravado + exonerado + inafecto + igv) };
   }, [conceptos]);
 
   const actualizar = (clave: number, cambios: Partial<Concepto>) =>
@@ -212,7 +213,7 @@ export function FormularioNotaDebito({
                       <div
                         className={`inline-flex overflow-hidden rounded-[3px] border ${c.afectacion ? "border-renglon" : "border-pendiente"}`}
                       >
-                        {(["Gravado", "Inafecto"] as const).map((a) => (
+                        {(["Gravado", "Exonerado", "Inafecto"] as const).map((a) => (
                           <label
                             key={a}
                             className={`cursor-pointer px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors has-focus-visible:outline-2 has-focus-visible:outline-sello ${
@@ -227,7 +228,7 @@ export function FormularioNotaDebito({
                               onChange={() => actualizar(c.clave, { afectacion: a })}
                               className="sr-only"
                             />
-                            {a === "Gravado" ? "Sí, gravado" : "No, inafecto"}
+                            {a === "Gravado" ? "Sí, gravado" : a === "Exonerado" ? "No, exonerado" : "No, inafecto"}
                           </label>
                         ))}
                       </div>
@@ -288,6 +289,12 @@ export function FormularioNotaDebito({
               <dt>Op. gravada</dt>
               <dd>{formatoMonto(calculo.gravado, moneda)}</dd>
             </div>
+            {calculo.exonerado > 0 && (
+              <div className="flex justify-between text-texto-suave">
+                <dt>Op. exonerada</dt>
+                <dd>{formatoMonto(calculo.exonerado, moneda)}</dd>
+              </div>
+            )}
             {calculo.inafecto > 0 && (
               <div className="flex justify-between text-texto-suave">
                 <dt>Op. inafecta</dt>

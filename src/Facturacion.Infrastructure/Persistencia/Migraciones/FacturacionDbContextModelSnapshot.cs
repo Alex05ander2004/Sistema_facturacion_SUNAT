@@ -163,6 +163,10 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
+                    b.Property<decimal>("TotalExonerado")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<decimal>("TotalGravado")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
@@ -335,6 +339,13 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Afectacion")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Gravado");
 
                     b.Property<string>("Codigo")
                         .IsRequired()

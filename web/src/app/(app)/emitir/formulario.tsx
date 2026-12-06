@@ -4,8 +4,17 @@ import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 import { emitirComprobante } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
-import type { Cliente, Producto, Serie } from "@/lib/api";
-import { formatoMonto, MONEDAS, type Moneda, redondear, TASA_IGV, TIPOS_DOCUMENTO, UNIDADES } from "@/lib/formato";
+import type { Afectacion, Cliente, Producto, Serie } from "@/lib/api";
+import {
+  AFECTACIONES,
+  formatoMonto,
+  MONEDAS,
+  type Moneda,
+  redondear,
+  TASA_IGV,
+  TIPOS_DOCUMENTO,
+  UNIDADES,
+} from "@/lib/formato";
 
 /** Desde este total una boleta debe identificar al comprador (igual que el backend). */
 const LIMITE_BOLETA_SIN_DOCUMENTO = 700;
@@ -48,11 +57,17 @@ export function FormularioEmision({
       const cantidad = Number(l.cantidad.replace(",", "."));
       if (!producto || !(cantidad > 0)) return { producto, cantidad, valorVenta: 0, igv: 0 };
       const valorVenta = redondear(cantidad * producto.valorUnitario);
-      return { producto, cantidad, valorVenta, igv: redondear(valorVenta * TASA_IGV) };
+      // Igual que el backend: solo lo gravado lleva IGV.
+      const igv = producto.afectacion === "Gravado" ? redondear(valorVenta * TASA_IGV) : 0;
+      return { producto, cantidad, valorVenta, igv };
     });
-    const gravado = redondear(filas.reduce((s, f) => s + f.valorVenta, 0));
+    const operaciones = (Object.keys(AFECTACIONES) as Afectacion[]).map((a) => ({
+      afectacion: a,
+      valor: redondear(filas.reduce((s, f) => s + (f.producto?.afectacion === a ? f.valorVenta : 0), 0)),
+    }));
+    const valor = redondear(operaciones.reduce((s, o) => s + o.valor, 0));
     const igv = redondear(filas.reduce((s, f) => s + f.igv, 0));
-    return { filas, gravado, igv, total: redondear(gravado + igv) };
+    return { filas, operaciones, igv, total: redondear(valor + igv) };
   }, [lineas, productos]);
 
   // El límite es en soles y el sistema no lleva tipo de cambio: en dólares la boleta siempre identifica al comprador.
@@ -229,7 +244,7 @@ export function FormularioEmision({
                         <option value="">Elige un producto…</option>
                         {productosDeLaMoneda.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.descripcion} ({p.codigo})
+                            {p.descripcion} ({p.codigo}){p.afectacion !== "Gravado" && `, ${AFECTACIONES[p.afectacion].nombre.toLowerCase()}`}
                           </option>
                         ))}
                       </select>
@@ -290,10 +305,15 @@ export function FormularioEmision({
         <div className="tarjeta space-y-4 p-5">
           <h2 className="font-bold text-texto">Resumen</h2>
           <dl className="monto space-y-1.5 text-sm">
-            <div className="flex justify-between text-texto-suave">
-              <dt>Op. gravada</dt>
-              <dd>{formatoMonto(calculo.gravado, moneda)}</dd>
-            </div>
+            {calculo.operaciones
+              // La gravada va siempre; exonerada e inafecta, solo si hay.
+              .filter((o) => o.afectacion === "Gravado" || o.valor > 0)
+              .map((o) => (
+                <div key={o.afectacion} className="flex justify-between text-texto-suave">
+                  <dt>{AFECTACIONES[o.afectacion].operacion}</dt>
+                  <dd>{formatoMonto(o.valor, moneda)}</dd>
+                </div>
+              ))}
             <div className="flex justify-between text-texto-suave">
               <dt>IGV (18%)</dt>
               <dd>{formatoMonto(calculo.igv, moneda)}</dd>

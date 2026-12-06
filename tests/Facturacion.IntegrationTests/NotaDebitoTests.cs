@@ -125,7 +125,7 @@ public class NotaDebitoTests : IAsyncLifetime
         Assert.Contains("aceptado", await Titulo(sobrePendiente));
         Assert.Contains("empiece con F", await Titulo(serieAjena));
         Assert.Contains("al menos un concepto", await Titulo(sinConceptos));
-        Assert.Contains("gravado o inafecto", await Titulo(sinAfectacion));
+        Assert.Contains("gravado, exonerado o inafecto", await Titulo(sinAfectacion));
         Assert.Equal(antes, await UltimoCorrelativo("FD01"));
     }
 

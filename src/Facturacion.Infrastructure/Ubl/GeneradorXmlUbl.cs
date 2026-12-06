@@ -7,7 +7,7 @@ namespace Facturacion.Infrastructure.Ubl;
 
 /// <summary>
 /// Arma el XML UBL 2.1 de factura, boleta, nota de crédito o nota de débito según las guías de SUNAT.
-/// Cubre ventas internas (catálogo 51: 0101) con líneas gravadas (catálogo 07: 10) o inafectas (30).
+/// Cubre ventas internas (catálogo 51: 0101) con líneas gravadas (catálogo 07: 10), exoneradas (20) o inafectas (30).
 /// </summary>
 public sealed class GeneradorXmlUbl : IGeneradorXml
 {
@@ -63,7 +63,7 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
 
             // La nota de débito nombra distinto el mismo bloque de totales.
             new XElement(Cac + (c.Tipo == TipoComprobante.NotaDebito ? "RequestedMonetaryTotal" : "LegalMonetaryTotal"),
-                Monto("LineExtensionAmount", c.TotalGravado + c.TotalInafecto, moneda),
+                Monto("LineExtensionAmount", c.TotalGravado + c.TotalExonerado + c.TotalInafecto, moneda),
                 Monto("TaxInclusiveAmount", c.Total, moneda),
                 Monto("PayableAmount", c.Total, moneda)),
 
@@ -142,13 +142,16 @@ public sealed class GeneradorXmlUbl : IGeneradorXml
             new XElement(Cbc + "PaymentMeansID", "Contado"));
 
     /// <summary>
-    /// Impuestos del documento: un subtotal por tributo presente. El de IGV va siempre (aunque sea cero
-    /// en una nota solo inafecta, SUNAT lo espera); el inafecto solo si hay líneas inafectas.
+    /// Impuestos del documento: un subtotal por tributo presente (IGV, exonerado, inafecto). Si no hay
+    /// ninguna línea exonerada ni inafecta, el de IGV va aunque sea cero.
     /// </summary>
     private static XElement TotalImpuestosDocumento(Comprobante c, string moneda) =>
         new(Cac + "TaxTotal",
             Monto("TaxAmount", c.TotalIgv, moneda),
-            c.TotalGravado > 0 || c.TotalInafecto == 0 ? Subtotal(c.TotalGravado, c.TotalIgv, moneda, Afectacion.Gravado, null) : null,
+            c.TotalGravado > 0 || c.TotalExonerado + c.TotalInafecto == 0
+                ? Subtotal(c.TotalGravado, c.TotalIgv, moneda, Afectacion.Gravado, null)
+                : null,
+            c.TotalExonerado > 0 ? Subtotal(c.TotalExonerado, 0m, moneda, Afectacion.Exonerado, null) : null,
             c.TotalInafecto > 0 ? Subtotal(c.TotalInafecto, 0m, moneda, Afectacion.Inafecto, null) : null);
 
     private static XElement Subtotal(decimal baseImponible, decimal impuesto, string moneda, Afectacion afectacion, decimal? porcentaje)

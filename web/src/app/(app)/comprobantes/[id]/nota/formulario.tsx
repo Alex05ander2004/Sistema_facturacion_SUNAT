@@ -55,6 +55,8 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
   const esDescuento = descuentoItem || descuentoGlobal;
   // El descuento global va con la afectación de las líneas; si mezclan, el backend pide descontar por ítem.
   const afectacionGlobal = c.lineas[0]?.afectacion ?? "Gravado";
+  // Igual que el backend: el descuento global no reparte entre afectaciones distintas.
+  const afectacionesMezcladas = new Set(c.lineas.map((l) => l.afectacion)).size > 1;
 
   const calculo = useMemo(() => {
     const filas = c.lineas.map((l) => {
@@ -69,7 +71,11 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
       // Igual que el backend: lo último que queda de una línea se acredita por diferencia, al céntimo.
       const cierra = cantidad > 0 && cantidad === disponible;
       const valorVenta = cierra ? redondear(l.valorVenta - l.valorAcreditado) : redondear(cantidad * l.valorUnitario);
-      const igv = cierra ? redondear(l.igv - l.igvAcreditado) : redondear(valorVenta * TASA_IGV);
+      const igv = cierra
+        ? redondear(l.igv - l.igvAcreditado)
+        : l.afectacion === "Gravado"
+          ? redondear(valorVenta * TASA_IGV)
+          : 0;
       return { linea: l, disponible, queda, cantidad, importe: redondear(valorVenta + igv), valorVenta, igv };
     });
 
@@ -79,9 +85,10 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
     const suma = (a: Afectacion) =>
       redondear(partes.filter((p) => p.afectacion === a).reduce((s, p) => s + p.valorVenta, 0));
     const gravado = suma("Gravado");
+    const exonerado = suma("Exonerado");
     const inafecto = suma("Inafecto");
     const igv = redondear(partes.reduce((s, p) => s + p.igv, 0));
-    return { filas, gravado, inafecto, igv, total: redondear(gravado + inafecto + igv) };
+    return { filas, gravado, exonerado, inafecto, igv, total: redondear(gravado + exonerado + inafecto + igv) };
   }, [c.lineas, cantidades, importes, importeGlobal, porItem, descuentoItem, descuentoGlobal, afectacionGlobal]);
 
   const validar = (): string | undefined => {
@@ -110,6 +117,8 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
     }
     if (descuentoGlobal) {
       const importe = numero(importeGlobal);
+      if (afectacionesMezcladas)
+        return `${c.numero} mezcla líneas gravadas, exoneradas o inafectas: descuenta cada línea con un descuento por ítem.`;
       if (!importeValido(importe)) return "Escribe el descuento: un importe mayor que cero, con dos decimales como máximo.";
       if (importe >= saldo)
         return `El descuento debe ser menor que lo que queda de ${c.numero} (${formatoMonto(saldo, c.moneda)}). Para acreditarlo todo, anula la operación.`;
@@ -391,6 +400,12 @@ export function FormularioNota({ comprobante: c, serie }: { comprobante: Comprob
               <dt>Op. gravada</dt>
               <dd>{formatoMonto(calculo.gravado, c.moneda)}</dd>
             </div>
+            {calculo.exonerado > 0 && (
+              <div className="flex justify-between text-texto-suave">
+                <dt>Op. exonerada</dt>
+                <dd>{formatoMonto(calculo.exonerado, c.moneda)}</dd>
+              </div>
+            )}
             {calculo.inafecto > 0 && (
               <div className="flex justify-between text-texto-suave">
                 <dt>Op. inafecta</dt>

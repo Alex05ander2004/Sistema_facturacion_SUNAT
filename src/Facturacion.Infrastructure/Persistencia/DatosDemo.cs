@@ -38,7 +38,9 @@ public static class DatosDemo
             Producto.Crear("CAF-001", "Café americano", Catalogos.UnidadBienes, 6.7797m),
             Producto.Crear("SAN-001", "Sándwich de pollo", Catalogos.UnidadBienes, 11.0169m),
             Producto.Crear("SRV-001", "Servicio de catering por hora", Catalogos.UnidadServicios, 84.7458m),
-            Producto.Crear("LIC-001", "Licencia anual de software", Catalogos.UnidadServicios, 84.7458m, Monedas.Dolares));
+            Producto.Crear("LIC-001", "Licencia anual de software", Catalogos.UnidadServicios, 84.7458m, Monedas.Dolares),
+            Producto.Crear("LIB-001", "Libro de cocina arequipeña", Catalogos.UnidadBienes, 45m, afectacion: Afectacion.Exonerado),
+            Producto.Crear("EDU-001", "Taller de barismo (centro educativo)", Catalogos.UnidadServicios, 120m, afectacion: Afectacion.Inafecto));
 
         db.Clientes.AddRange(
             Cliente.Crear(TipoDocumentoIdentidad.Ruc, "20000000002", "CLIENTE DEMO E.I.R.L.", "AV. EJEMPLO 456, AREQUIPA"),

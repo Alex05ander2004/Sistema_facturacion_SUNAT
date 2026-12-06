@@ -161,7 +161,7 @@ public sealed class GeneradorPdf : IGeneradorPdf
             Celda().AlignRight().Text(l.Cantidad.ToString("0.####", Inv));
             Celda().Text(Unidad(l.UnidadMedida));
             Celda().Text(l.CodigoProducto);
-            Celda().Text(l.Afectacion == Afectacion.Inafecto ? $"{l.Descripcion} (inafecto)" : l.Descripcion);
+            Celda().Text(l.Afectacion == Afectacion.Gravado ? l.Descripcion : $"{l.Descripcion} ({l.Afectacion.Descripcion().ToLowerInvariant()})");
             Celda().AlignRight().Text(l.ValorUnitario.ToString("#,##0.00##", Inv));
             Celda().AlignRight().Text(Monto(l.PrecioUnitario));
             Celda().AlignRight().Text(Monto(l.ValorVenta));
@@ -190,6 +190,8 @@ public sealed class GeneradorPdf : IGeneradorPdf
             }
 
             Linea("Op. gravada", c.TotalGravado);
+            if (c.TotalExonerado > 0)
+                Linea("Op. exonerada", c.TotalExonerado);
             if (c.TotalInafecto > 0)
                 Linea("Op. inafecta", c.TotalInafecto);
             Linea($"IGV ({Montos.TasaIgv * 100:0}%)", c.TotalIgv);

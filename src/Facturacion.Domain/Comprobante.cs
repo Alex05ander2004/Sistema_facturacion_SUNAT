@@ -35,7 +35,7 @@ public sealed class ComprobanteLinea
             : Montos.Redondear(cantidad * original.ValorUnitario);
         var igv = cierra
             ? original.Igv - previo.Igv
-            : Montos.Redondear(valorVenta * Montos.TasaIgv);
+            : original.Afectacion.IgvDe(valorVenta);
         return new ComprobanteLinea
         {
             Orden = orden,
@@ -68,9 +68,8 @@ public sealed class ComprobanteLinea
         if (decimal.Round(valorUnitario, 4) != valorUnitario)
             throw new DomainException($"El importe del concepto {orden} admite hasta 4 decimales.");
         if (!Enum.IsDefined(afectacion))
-            throw new DomainException($"Indica si el concepto {orden} es gravado o inafecto.");
+            throw new DomainException($"Indica si el concepto {orden} es gravado, exonerado o inafecto.");
 
-        var gravado = afectacion == Afectacion.Gravado;
         var valorVenta = Montos.Redondear(cantidad * valorUnitario);
         return new ComprobanteLinea
         {
@@ -80,9 +79,9 @@ public sealed class ComprobanteLinea
             UnidadMedida = Catalogos.UnidadServicios,
             Cantidad = cantidad,
             ValorUnitario = valorUnitario,
-            PrecioUnitario = gravado ? Montos.Redondear(valorUnitario * (1 + Montos.TasaIgv)) : Montos.Redondear(valorUnitario),
+            PrecioUnitario = afectacion.PrecioDesde(valorUnitario),
             ValorVenta = valorVenta,
-            Igv = gravado ? Montos.Redondear(valorVenta * Montos.TasaIgv) : 0m,
+            Igv = afectacion.IgvDe(valorVenta),
             Afectacion = afectacion,
         };
     }
@@ -131,7 +130,8 @@ public sealed class ComprobanteLinea
             ValorUnitario = producto.ValorUnitario,
             PrecioUnitario = producto.PrecioUnitario,
             ValorVenta = valorVenta,
-            Igv = Montos.Redondear(valorVenta * Montos.TasaIgv),
+            Igv = producto.Afectacion.IgvDe(valorVenta),
+            Afectacion = producto.Afectacion,
         };
     }
 }
@@ -182,7 +182,9 @@ public sealed class Comprobante
     public string? ClienteDireccion { get; private set; }
 
     public decimal TotalGravado { get; private set; }
-    /// <summary>Valor de las líneas inafectas (sin IGV). Solo las notas de débito las tienen por ahora.</summary>
+    /// <summary>Valor de las líneas exoneradas (sin IGV).</summary>
+    public decimal TotalExonerado { get; private set; }
+    /// <summary>Valor de las líneas inafectas (sin IGV).</summary>
     public decimal TotalInafecto { get; private set; }
     public decimal TotalIgv { get; private set; }
     public decimal Total { get; private set; }
@@ -546,9 +548,10 @@ public sealed class Comprobante
     private void SumarTotales()
     {
         TotalGravado = _lineas.Where(l => l.Afectacion == Afectacion.Gravado).Sum(l => l.ValorVenta);
+        TotalExonerado = _lineas.Where(l => l.Afectacion == Afectacion.Exonerado).Sum(l => l.ValorVenta);
         TotalInafecto = _lineas.Where(l => l.Afectacion == Afectacion.Inafecto).Sum(l => l.ValorVenta);
         TotalIgv = _lineas.Sum(l => l.Igv);
-        Total = TotalGravado + TotalInafecto + TotalIgv;
+        Total = TotalGravado + TotalExonerado + TotalInafecto + TotalIgv;
     }
 
     public void RegistrarFirma(string xmlFirmado, string hash)

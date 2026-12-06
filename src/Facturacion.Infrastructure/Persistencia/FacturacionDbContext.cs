@@ -102,6 +102,8 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Property(x => x.UnidadMedida).HasMaxLength(3);
             e.Property(x => x.ValorUnitario).HasPrecision(12, 4);
             e.Property(x => x.Moneda).HasMaxLength(3).IsFixedLength().HasDefaultValue(Monedas.Soles);
+            e.Property(x => x.Afectacion).HasConversion<string>().HasMaxLength(20)
+                .HasDefaultValue(Afectacion.Gravado).HasSentinel(Afectacion.Gravado);
             e.Ignore(x => x.PrecioUnitario);
         });
 
@@ -138,6 +140,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Property(x => x.ReferenciaNumero).HasMaxLength(13);
             e.Property(x => x.MotivoNota).HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.MotivoDebito).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.TotalExonerado).HasPrecision(12, 2);
             e.Property(x => x.TotalInafecto).HasPrecision(12, 2);
             e.Property(x => x.SustentoNota).HasMaxLength(Comprobante.LargoMaximoSustento);
 

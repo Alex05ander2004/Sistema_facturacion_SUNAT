@@ -10,8 +10,10 @@ namespace Facturacion.Api;
 public sealed record ClienteNuevo(TipoDocumentoIdentidad TipoDocumento, string NumeroDocumento, string RazonSocial, string? Direccion);
 
 /// <param name="Moneda">PEN (soles, si se omite) o USD (dólares).</param>
+/// <param name="Afectacion">Gravado (si se omite), Exonerado o Inafecto. Solo lo gravado lleva IGV.</param>
 public sealed record ProductoNuevo(
-    string Codigo, string Descripcion, string UnidadMedida, [property: Range(0.0001, 999999)] decimal ValorUnitario, string? Moneda = null);
+    string Codigo, string Descripcion, string UnidadMedida, [property: Range(0.0001, 999999)] decimal ValorUnitario, string? Moneda = null,
+    Afectacion Afectacion = Afectacion.Gravado);
 
 public sealed record ComprobanteResumen(
     int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision,
@@ -55,7 +57,7 @@ public sealed record BajaDetalle(
 public sealed record ComprobanteDetalle(
     int Id, TipoComprobante Tipo, string Numero, DateOnly FechaEmision, string Moneda,
     TipoDocumentoIdentidad ClienteTipoDocumento, string ClienteNumeroDocumento, string ClienteRazonSocial,
-    decimal TotalGravado, decimal TotalInafecto, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
+    decimal TotalGravado, decimal TotalExonerado, decimal TotalInafecto, decimal TotalIgv, decimal Total, EstadoSunat Estado, string? HashFirma,
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
     DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas)
 {
@@ -79,7 +81,7 @@ public sealed record ComprobanteDetalle(
         IReadOnlyCollection<ComunicacionBaja> bajas) => new(
         c.Id, c.Tipo, c.Numero, c.FechaEmision, c.Moneda,
         c.ClienteTipoDocumento, c.ClienteNumeroDocumento, c.ClienteRazonSocial,
-        c.TotalGravado, c.TotalInafecto, c.TotalIgv, c.Total, c.Estado, c.HashFirma,
+        c.TotalGravado, c.TotalExonerado, c.TotalInafecto, c.TotalIgv, c.Total, c.Estado, c.HashFirma,
         new RespuestaSunat(c.CodigoRespuestaSunat, c.DescripcionRespuestaSunat,
             c.ObservacionesSunat?.Split('\n') ?? [], c.Cdr is not null,
             c.IntentosEnvio, c.ProximoIntento, c.FechaRespuestaSunat),
@@ -147,13 +149,13 @@ public static class Endpoints
 
         api.MapGet("/productos", async (FacturacionDbContext db) =>
                 await db.Productos.AsNoTracking().OrderBy(p => p.Codigo)
-                    .Select(p => new { p.Id, p.Codigo, p.Descripcion, p.UnidadMedida, p.ValorUnitario, p.PrecioUnitario, p.Moneda })
+                    .Select(p => new { p.Id, p.Codigo, p.Descripcion, p.UnidadMedida, p.ValorUnitario, p.PrecioUnitario, p.Moneda, p.Afectacion })
                     .ToListAsync())
-            .WithSummary("Lista de productos, con precio con y sin IGV y su moneda");
+            .WithSummary("Lista de productos, con precio con y sin IGV, su moneda y su afectación al IGV");
 
         api.MapPost("/productos", async (ProductoNuevo nuevo, FacturacionDbContext db) =>
             {
-                var producto = Producto.Crear(nuevo.Codigo, nuevo.Descripcion, nuevo.UnidadMedida, nuevo.ValorUnitario, nuevo.Moneda);
+                var producto = Producto.Crear(nuevo.Codigo, nuevo.Descripcion, nuevo.UnidadMedida, nuevo.ValorUnitario, nuevo.Moneda, nuevo.Afectacion);
                 if (await db.Productos.AnyAsync(p => p.Codigo == producto.Codigo))
                     throw new DomainException($"Ya existe un producto con el código {producto.Codigo}.");
 

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Cargando, EstadoSunat } from "@/components/ui";
 import { api, type BajaDetalle, type ComprobanteDetalle, ErrorApi } from "@/lib/api";
 import {
-  ESTADOS,
+  AFECTACIONES,  ESTADOS,
   ESTADOS_BAJA,
   formatoCredito,
   formatoFecha,
@@ -102,7 +102,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
                   <th>Descripción</th>
                   <th className="text-right">{esCredito ? "Cantidad acreditada" : "Cantidad"}</th>
                   {hayDevoluciones && <th className="text-right">Devuelto</th>}
-                  <th className="text-right">P. unit. (con IGV)</th>
+                  <th className="text-right">Precio unit.</th>
                   <th className="text-right">Valor venta</th>
                   <th className="text-right">IGV</th>
                 </tr>
@@ -113,7 +113,9 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
                     <td className="min-w-44">
                       {l.descripcion}
                       {l.codigo && <span className="block text-[13px] text-texto-suave">{l.codigo}</span>}
-                      {l.afectacion === "Inafecto" && <span className="block text-[13px] text-sello">Inafecto, sin IGV</span>}
+                      {l.afectacion !== "Gravado" && (
+                        <span className="block text-[13px] text-sello">{AFECTACIONES[l.afectacion].nombre}, sin IGV</span>
+                      )}
                     </td>
                     <td className="monto text-right whitespace-nowrap">
                       {l.cantidad} <span className="text-[13px] text-texto-suave">{UNIDADES[l.unidadMedida] ?? l.unidadMedida}</span>
@@ -132,6 +134,7 @@ async function Detalle({ params }: Pick<PageProps<"/comprobantes/[id]">, "params
             </table>
             <dl className="monto ml-auto w-72 space-y-1.5 border-t-[3px] border-double border-renglon px-4 py-3">
               <Total moneda={c.moneda} etiqueta="Op. gravada" valor={c.totalGravado} />
+              {c.totalExonerado > 0 && <Total moneda={c.moneda} etiqueta="Op. exonerada" valor={c.totalExonerado} />}
               {c.totalInafecto > 0 && <Total moneda={c.moneda} etiqueta="Op. inafecta" valor={c.totalInafecto} />}
               <Total moneda={c.moneda} etiqueta="IGV (18%)" valor={c.totalIgv} />
               <Total

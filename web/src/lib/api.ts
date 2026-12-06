@@ -14,7 +14,7 @@ export type TipoComprobante = "Factura" | "Boleta" | "NotaCredito" | "NotaDebito
 /** Catálogo 10 de SUNAT, los motivos de nota de débito que el sistema emite. */
 export type MotivoDebito = "InteresesMora" | "AumentoValor" | "OtrosConceptos";
 /** Catálogo 07: si la línea lleva IGV. */
-export type Afectacion = "Gravado" | "Inafecto";
+export type Afectacion = "Gravado" | "Exonerado" | "Inafecto";
 /** Catálogo 09 de SUNAT, los motivos que el sistema emite. */
 export type MotivoNota =
   | "AnulacionOperacion"
@@ -61,6 +61,8 @@ export interface Producto {
   precioUnitario: number;
   /** PEN o USD: un comprobante solo lleva productos de una moneda. */
   moneda: Moneda;
+  /** Solo lo gravado lleva IGV; en lo exonerado o inafecto el precio es el valor. */
+  afectacion: Afectacion;
 }
 
 export interface ComprobanteResumen {
@@ -127,6 +129,7 @@ export interface ComprobanteDetalle {
   clienteNumeroDocumento: string;
   clienteRazonSocial: string;
   totalGravado: number;
+  totalExonerado: number;
   totalInafecto: number;
   totalIgv: number;
   total: number;
@@ -294,6 +297,6 @@ export const api = {
   procesarBaja: (id: number) => pedir<BajaDetalle>(`/api/bajas/${id}/procesar`, { method: "POST" }),
   crearCliente: (cuerpo: Omit<Cliente, "id">) =>
     pedir<Cliente>("/api/clientes", { method: "POST", body: JSON.stringify(cuerpo) }),
-  crearProducto: (cuerpo: { codigo: string; descripcion: string; unidadMedida: string; valorUnitario: number; moneda: Moneda }) =>
+  crearProducto: (cuerpo: { codigo: string; descripcion: string; unidadMedida: string; valorUnitario: number; moneda: Moneda; afectacion: Afectacion }) =>
     pedir<Producto>("/api/productos", { method: "POST", body: JSON.stringify(cuerpo) }),
 };

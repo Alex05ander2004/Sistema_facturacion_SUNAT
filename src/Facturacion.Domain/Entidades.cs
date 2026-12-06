@@ -71,11 +71,17 @@ public sealed class Producto
     public decimal ValorUnitario { get; private set; }
     /// <summary>Moneda en que se vende (PEN o USD). Un comprobante solo lleva productos de una moneda.</summary>
     public string Moneda { get; private set; } = Monedas.Soles;
+    /// <summary>Afectación al IGV (catálogo 07): gravado, exonerado o inafecto. Solo lo gravado lleva IGV.</summary>
+    public Afectacion Afectacion { get; private set; } = Afectacion.Gravado;
 
     private Producto() { }
 
-    public static Producto Crear(string codigo, string descripcion, string unidad, decimal valorUnitario, string? moneda = null)
+    public static Producto Crear(
+        string codigo, string descripcion, string unidad, decimal valorUnitario, string? moneda = null,
+        Afectacion afectacion = Afectacion.Gravado)
     {
+        if (!Enum.IsDefined(afectacion))
+            throw new DomainException("Indica si el producto es gravado, exonerado o inafecto.");
         if (string.IsNullOrWhiteSpace(codigo) || string.IsNullOrWhiteSpace(descripcion))
             throw new DomainException("El código y la descripción del producto son obligatorios.");
         if (valorUnitario <= 0)
@@ -88,11 +94,12 @@ public sealed class Producto
             UnidadMedida = unidad.Trim().ToUpperInvariant(),
             ValorUnitario = valorUnitario,
             Moneda = Monedas.Validar(moneda),
+            Afectacion = afectacion,
         };
     }
 
-    /// <summary>Precio unitario con IGV, el que ve el comprador.</summary>
-    public decimal PrecioUnitario => Montos.Redondear(ValorUnitario * (1 + Montos.TasaIgv));
+    /// <summary>Precio unitario que paga el comprador: con IGV si es gravado; si no, igual al valor.</summary>
+    public decimal PrecioUnitario => Afectacion.PrecioDesde(ValorUnitario);
 }
 
 /// <summary>
