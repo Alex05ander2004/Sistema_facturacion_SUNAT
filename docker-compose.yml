@@ -26,6 +26,11 @@ services:
       ConnectionStrings__Facturacion: "Host=db;Port=5432;Database=facturacion;Username=facturacion;Password=facturacion_local"
       BaseDeDatos__MigrarAlIniciar: "true"
       BaseDeDatos__SembrarDatosDemo: "true"
+      # Cinco comprobantes de muestra al primer arranque; el envío automático los manda a SUNAT beta.
+      BaseDeDatos__SembrarComprobantesDemo: "true"
+      # Usuario y clave públicos del servicio beta de SUNAT (no son secretos: SUNAT los publica para pruebas).
+      Sunat__Usuario: "20000000001MODDATOS"
+      Sunat__Clave: "moddatos"
       # Valores solo para probar en tu máquina. En un servidor real pásalos como secretos
       # (CLAVE_JWT larga y aleatoria, contraseña inicial propia) y cámbiala al primer ingreso.
       Autenticacion__ClaveJwt: "${CLAVE_JWT:-solo-local-docker-no-usar-en-produccion-0123456789}"
@@ -50,6 +55,9 @@ services:
       # La cookie de sesión exige HTTPS en producción. Aquí se entra por http://localhost;
       # detrás de un proxy con HTTPS quita esta línea.
       COOKIE_INSEGURA: "1"
+      # La pantalla de ingreso muestra esta cuenta (la misma del administrador inicial). Sin ellas, no muestra nada.
+      DEMO_CORREO: "${ADMIN_CORREO:-admin@demo.pe}"
+      DEMO_CLAVE: "${ADMIN_CLAVE:-demo-facturacion-2026}"
     ports:
       - "127.0.0.1:3000:3000"
 

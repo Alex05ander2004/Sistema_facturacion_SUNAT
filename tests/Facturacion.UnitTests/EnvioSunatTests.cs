@@ -100,6 +100,8 @@ public class EnvioSunatTests
     {
         Assert.Null(ClienteSunat.Interpretar("<html><body>Bad gateway</body></html>"));
         Assert.Null(ClienteSunat.Interpretar(""));
+        // Página de error del beta que ni siquiera es XML válido.
+        Assert.Null(ClienteSunat.Interpretar("<!DOCTYPE html><html><body><p>401 Unauthorized<br></body></html>"));
     }
 
     [Fact]

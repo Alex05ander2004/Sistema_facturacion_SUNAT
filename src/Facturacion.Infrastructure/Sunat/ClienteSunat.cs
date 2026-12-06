@@ -157,13 +157,21 @@ public sealed partial class ClienteSunat(HttpClient http, IOptions<OpcionesSunat
         }
     }
 
+    /// <summary>
+    /// Si el cuerpo es un sobre SOAP. Cuando el servicio beta se satura responde HTTP 401 con una página
+    /// HTML que ni siquiera es XML válido: se trata como "sin respuesta" (se reintenta), no como error de lectura.
+    /// </summary>
+    private static bool EsSobreSoap(string cuerpo) =>
+        !string.IsNullOrWhiteSpace(cuerpo) && cuerpo.TrimStart().StartsWith('<')
+        && cuerpo.Contains("Envelope", StringComparison.Ordinal);
+
     /// <summary>Código con que getStatus indica que SUNAT todavía procesa el ticket.</summary>
     public const string TicketEnProceso = "98";
 
     /// <summary>Respuesta de sendSummary: el ticket, o un Fault con el código de error. Null si no es ninguno.</summary>
     public static ResultadoResumen? InterpretarResumen(string cuerpoSoap)
     {
-        if (string.IsNullOrWhiteSpace(cuerpoSoap) || !cuerpoSoap.TrimStart().StartsWith('<')) return null;
+        if (!EsSobreSoap(cuerpoSoap)) return null;
         var doc = XDocument.Parse(cuerpoSoap);
         var ticket = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "ticket")?.Value.Trim();
         if (!string.IsNullOrEmpty(ticket)) return new ResultadoResumen(ticket, null);
@@ -176,7 +184,7 @@ public sealed partial class ClienteSunat(HttpClient http, IOptions<OpcionesSunat
     /// </summary>
     public static ResultadoEnvio? InterpretarTicket(string cuerpoSoap)
     {
-        if (string.IsNullOrWhiteSpace(cuerpoSoap) || !cuerpoSoap.TrimStart().StartsWith('<')) return null;
+        if (!EsSobreSoap(cuerpoSoap)) return null;
         var doc = XDocument.Parse(cuerpoSoap);
         var estado = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "status");
         if (estado is not null)
@@ -231,7 +239,7 @@ public sealed partial class ClienteSunat(HttpClient http, IOptions<OpcionesSunat
     /// </summary>
     public static ResultadoConsulta? InterpretarConsulta(string cuerpoSoap)
     {
-        if (string.IsNullOrWhiteSpace(cuerpoSoap) || !cuerpoSoap.TrimStart().StartsWith('<')) return null;
+        if (!EsSobreSoap(cuerpoSoap)) return null;
         var doc = XDocument.Parse(cuerpoSoap);
         string? Hijo(XElement padre, string nombre) =>
             padre.Elements().FirstOrDefault(e => e.Name.LocalName == nombre)?.Value.Trim();
@@ -267,7 +275,7 @@ public sealed partial class ClienteSunat(HttpClient http, IOptions<OpcionesSunat
     /// </summary>
     public static ResultadoEnvio? Interpretar(string cuerpoSoap)
     {
-        if (string.IsNullOrWhiteSpace(cuerpoSoap)) return null;
+        if (!EsSobreSoap(cuerpoSoap)) return null;
         var doc = XDocument.Parse(cuerpoSoap);
 
         var cdrBase64 = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "applicationResponse")?.Value;

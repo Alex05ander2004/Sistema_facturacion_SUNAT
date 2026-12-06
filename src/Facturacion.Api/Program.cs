@@ -51,6 +51,10 @@ if (app.Configuration.GetValue("BaseDeDatos:MigrarAlIniciar", false))
 
 await app.CrearAdministradorInicialAsync();
 
+// Para la demostración en Docker: la lista de comprobantes no empieza vacía.
+if (app.Configuration.GetValue("BaseDeDatos:SembrarComprobantesDemo", false))
+    await DatosDemo.SembrarComprobantesAsync(app.Services);
+
 app.Run();
 
 // Necesario para las pruebas de integración con WebApplicationFactory.

@@ -53,6 +53,26 @@ Las dependencias apuntan hacia adentro: el dominio no conoce la base de datos ni
 
 ## Cómo ejecutarlo
 
+### Demo en un comando
+
+Solo necesitas Docker:
+
+```powershell
+docker compose --profile completo up --build
+```
+
+Abre <http://localhost:3000>. La pantalla de ingreso muestra la cuenta de demostración, con un botón que la llena por ti. La API queda en <http://localhost:8080>, con su documentación interactiva (Scalar).
+
+- La base arranca con una empresa emisora, sus series, productos, clientes y cinco comprobantes: tres facturas (una en dólares) y dos boletas (una sin documento, otra a un DNI).
+- Esos comprobantes se envían solos al **servicio beta de SUNAT**, con el usuario público de pruebas `20000000001MODDATOS` / `moddatos`. En uno o dos minutos pasan a **Aceptado** y tienen su CDR.
+- El beta a veces responde HTTP 401 cuando recibe varios envíos seguidos. El comprobante sigue Pendiente y el envío automático lo reintenta al minuto; no hace falta hacer nada.
+- La base de la demo usa el puerto 5434, el mismo que la de desarrollo: detén una antes de levantar la otra.
+- Para borrar todo, datos incluidos: `docker compose --profile completo down -v`.
+
+La clave de tokens y la cuenta que trae el `docker-compose.yml` son solo para uso local. En un servidor define `CLAVE_JWT`, `ADMIN_CORREO` y `ADMIN_CLAVE` como variables de entorno.
+
+### Desarrollo
+
 Requisitos: .NET 10 SDK y Docker.
 
 ```powershell
@@ -117,14 +137,6 @@ Todos los endpoints piden un token, salvo `/api/auth/ingresar`, `/api/emisor`, `
 En la web, la variable `COOKIE_INSEGURA=1` permite la cookie de sesión sin HTTPS. Úsala solo para probar en tu máquina; en un servidor la web debe ir detrás de HTTPS.
 
 El archivo [`Facturacion.Api.http`](src/Facturacion.Api/Facturacion.Api.http) tiene ejemplos listos para Visual Studio o VS Code.
-
-Para levantar todo en Docker (base de datos, API en el puerto 8080 y web en el 3000):
-
-```powershell
-docker compose --profile completo up --build
-```
-
-El `docker-compose.yml` trae una clave de tokens y un administrador solo para uso local. En un servidor define `CLAVE_JWT`, `ADMIN_CORREO` y `ADMIN_CLAVE` como variables de entorno.
 
 ### Pruebas
 

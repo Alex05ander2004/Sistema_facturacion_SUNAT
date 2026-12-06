@@ -1,5 +1,7 @@
+using Facturacion.Application;
 using Facturacion.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Facturacion.Infrastructure.Persistencia;
 
@@ -48,5 +50,36 @@ public static class DatosDemo
             Cliente.Crear(TipoDocumentoIdentidad.SinDocumento, "", "CLIENTES VARIOS", null));
 
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Comprobantes de muestra para que la demostración no empiece vacía: facturas, boletas, una venta en dólares
+    /// y operaciones exoneradas e inafectas. Se emiten como cualquier otro (número, XML y firma) y quedan pendientes:
+    /// el envío automático los manda al servicio beta de SUNAT en cuanto arranca. Solo si aún no hay comprobantes.
+    /// </summary>
+    public static async Task SembrarComprobantesAsync(IServiceProvider servicios, CancellationToken ct = default)
+    {
+        using var scope = servicios.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FacturacionDbContext>();
+        if (await db.Comprobantes.AnyAsync(ct)) return;
+
+        var productos = await db.Productos.ToDictionaryAsync(p => p.Codigo, p => p.Id, ct);
+        // El primer cliente de cada tipo de documento: los de la siembra.
+        var clientes = (await db.Clientes.OrderBy(c => c.Id).ToListAsync(ct))
+            .GroupBy(c => c.TipoDocumento).ToDictionary(g => g.Key, g => g.First().Id);
+        var emitir = scope.ServiceProvider.GetRequiredService<EmitirComprobante>();
+
+        EmitirComprobanteSolicitud Venta(string serie, TipoDocumentoIdentidad cliente, params (string Codigo, decimal Cantidad)[] items) =>
+            new(serie, clientes[cliente], items.Select(i => new ItemSolicitud(productos[i.Codigo], i.Cantidad)).ToList());
+
+        foreach (var venta in new[]
+        {
+            Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 3m), ("CAF-001", 12m), ("SAN-001", 12m)),
+            Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("CAF-001", 2m), ("SAN-001", 1m)),
+            Venta("F001", TipoDocumentoIdentidad.Ruc, ("LIC-001", 1m)),
+            Venta("B001", TipoDocumentoIdentidad.Dni, ("LIB-001", 1m), ("EDU-001", 1m), ("CAF-001", 1m)),
+            Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 1m)),
+        })
+            await emitir.EjecutarAsync(venta, ct);
     }
 }

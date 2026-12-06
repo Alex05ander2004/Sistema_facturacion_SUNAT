@@ -71,5 +71,13 @@ async function Talon() {
 
 async function Formulario({ searchParams }: Pick<PageProps<"/ingresar">, "searchParams">) {
   const q = await searchParams;
-  return <FormularioIngreso desde={typeof q.desde === "string" ? q.desde : "/"} vencida={q.vencida === "1"} />;
+  // Solo la demostración en Docker define estas variables: muestra la cuenta para entrar sin buscarla.
+  const { DEMO_CORREO: correo, DEMO_CLAVE: clave } = process.env;
+  return (
+    <FormularioIngreso
+      desde={typeof q.desde === "string" ? q.desde : "/"}
+      vencida={q.vencida === "1"}
+      demo={correo && clave ? { correo, clave } : undefined}
+    />
+  );
 }

@@ -1,12 +1,17 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { ingresar } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
 
-export function FormularioIngreso({ desde, vencida }: { desde: string; vencida: boolean }) {
+/** Cuenta que se muestra en la pantalla de ingreso de la demostración en Docker. */
+export type CuentaDemo = { correo: string; clave: string };
+
+export function FormularioIngreso({ desde, vencida, demo }: { desde: string; vencida: boolean; demo?: CuentaDemo }) {
   const [estado, accion, ingresando] = useActionState(ingresar, undefined);
   const [verClave, setVerClave] = useState(false);
+  const correo = useRef<HTMLInputElement>(null);
+  const clave = useRef<HTMLInputElement>(null);
 
   return (
     <form action={accion} className="space-y-5">
@@ -16,11 +21,31 @@ export function FormularioIngreso({ desde, vencida }: { desde: string; vencida: 
       ) : (
         vencida && <Aviso tipo="info">Tu sesión terminó. Vuelve a ingresar para continuar.</Aviso>
       )}
+      {demo && (
+        <div className="rounded-[4px] border border-dashed border-sello/50 bg-sello/5 px-4 py-3 text-sm">
+          <p className="font-semibold text-texto">Cuenta de demostración</p>
+          <p className="mt-1 text-texto-suave">
+            <span className="numero text-texto">{demo.correo}</span>, contraseña{" "}
+            <span className="numero text-texto">{demo.clave}</span>
+          </p>
+          <button
+            type="button"
+            className="enlace mt-1.5"
+            onClick={() => {
+              if (correo.current) correo.current.value = demo.correo;
+              if (clave.current) clave.current.value = demo.clave;
+            }}
+          >
+            Usar esta cuenta
+          </button>
+        </div>
+      )}
       <div>
         <label htmlFor="correo" className="etiqueta">
           Correo
         </label>
         <input
+          ref={correo}
           id="correo"
           name="correo"
           type="email"
@@ -47,6 +72,7 @@ export function FormularioIngreso({ desde, vencida }: { desde: string; vencida: 
           </button>
         </div>
         <input
+          ref={clave}
           id="clave"
           name="clave"
           type={verClave ? "text" : "password"}
