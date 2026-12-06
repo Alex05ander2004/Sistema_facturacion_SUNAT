@@ -163,6 +163,24 @@ export const TASA_IGV = 0.18;
 /** Redondeo comercial a 2 decimales (el punto medio sube), como el backend y SUNAT. */
 export const redondear = (valor: number) => Math.round((valor + Number.EPSILON) * 100) / 100;
 
+/**
+ * Valor de venta e IGV de una línea, igual que el backend: lo gravado cobra cantidad × precio con IGV y el IGV
+ * es la diferencia con el valor, salvo que se aleje un céntimo o más del 18 %; entonces se calcula sobre el valor.
+ */
+export function montosLinea(
+  afectacion: "Gravado" | "Exonerado" | "Inafecto",
+  cantidad: number,
+  valorUnitario: number,
+  precioUnitario: number,
+) {
+  const valorVenta = redondear(cantidad * valorUnitario);
+  if (afectacion !== "Gravado") return { valorVenta, igv: 0 };
+  const igvDelPrecio = redondear(redondear(cantidad * precioUnitario) - valorVenta);
+  // Se compara en diezmilésimos enteros para no depender de los decimales binarios.
+  const desvio = Math.round(Math.abs(igvDelPrecio - valorVenta * TASA_IGV) * 10000);
+  return { valorVenta, igv: desvio < 100 ? igvDelPrecio : redondear(valorVenta * TASA_IGV) };
+}
+
 /** Fecha de hoy en Perú como "2026-12-05": la que usa SUNAT para los plazos. */
 export const hoyEnLima = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(

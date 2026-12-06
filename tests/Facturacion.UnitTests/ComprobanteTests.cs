@@ -39,6 +39,27 @@ public class ComprobanteTests
         Assert.Equal(0.54m, c.TotalIgv);
     }
 
+    [Theory]
+    // Precio con IGV de S/ 100.00 (valor 84.7458): antes salía 84.75 + 15.26 = 100.01.
+    [InlineData(84.7458, 1, 84.75, 15.25, 100.00)]
+    [InlineData(84.7458, 3, 254.24, 45.76, 300.00)]
+    [InlineData(84.7458, 100, 8474.58, 1525.42, 10000.00)]
+    // Café a S/ 8.00.
+    [InlineData(6.7797, 7, 47.46, 8.54, 56.00)]
+    public void Un_producto_gravado_cobra_cantidad_por_precio_con_igv(
+        double valor, double cantidad, double valorVenta, double igv, double total)
+    {
+        var p = Producto.Crear("P1", "Producto", "NIU", (decimal)valor);
+
+        var c = Comprobante.Emitir(Serie.Crear(TipoComprobante.Factura, "F001"), ClienteRuc(), Hoy, [(p, (decimal)cantidad)]);
+
+        Assert.Equal((decimal)valorVenta, c.TotalGravado);
+        Assert.Equal((decimal)igv, c.TotalIgv);
+        Assert.Equal((decimal)total, c.Total);
+        // El IGV queda a menos de un céntimo del 18 % del valor: dentro de lo que valida SUNAT.
+        Assert.True(Math.Abs(c.TotalIgv - c.TotalGravado * Montos.TasaIgv) < 0.01m);
+    }
+
     [Fact]
     public void Redondea_el_punto_medio_hacia_arriba()
     {

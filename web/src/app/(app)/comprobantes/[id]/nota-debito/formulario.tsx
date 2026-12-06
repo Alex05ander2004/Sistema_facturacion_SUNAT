@@ -5,7 +5,7 @@ import { useId, useMemo, useState, useTransition } from "react";
 import { emitirNotaDebito } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
 import type { Afectacion, MotivoDebito, Serie } from "@/lib/api";
-import { formatoMonto, MOTIVOS_DEBITO, redondear, TASA_IGV } from "@/lib/formato";
+import { formatoMonto, montosLinea, MOTIVOS_DEBITO, redondear, TASA_IGV } from "@/lib/formato";
 
 /** Igual que el backend (Comprobante.LargoMaximoSustento y ComprobanteLinea.LargoMaximoDescripcion). */
 const LARGO_SUSTENTO = 250;
@@ -54,8 +54,11 @@ export function FormularioNotaDebito({
     const filas = conceptos.map((c) => {
       const cantidad = numero(c.cantidad);
       const valor = numero(c.valorUnitario);
-      const valorVenta = cantidad > 0 && valor > 0 ? redondear(cantidad * valor) : 0;
-      return { cantidad, valor, valorVenta, igv: c.afectacion === "Gravado" ? redondear(valorVenta * TASA_IGV) : 0 };
+      if (!(cantidad > 0 && valor > 0)) return { cantidad, valor, valorVenta: 0, igv: 0 };
+      // El precio con IGV sale del valor, como en el backend.
+      const precio = c.afectacion === "Gravado" ? redondear(valor * (1 + TASA_IGV)) : valor;
+      // Sin afectación elegida todavía, se muestra sin IGV.
+      return { cantidad, valor, ...montosLinea(c.afectacion || "Inafecto", cantidad, valor, precio) };
     });
     const suma = (af: Afectacion) =>
       redondear(filas.reduce((s, f, i) => s + (conceptos[i].afectacion === af ? f.valorVenta : 0), 0));

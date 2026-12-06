@@ -5,7 +5,7 @@ import { useId, useMemo, useState, useTransition } from "react";
 import { emitirNotaCredito } from "@/app/acciones";
 import { Aviso } from "@/components/ui";
 import type { Afectacion, ComprobanteDetalle, MotivoNota, Serie } from "@/lib/api";
-import { formatoCredito, formatoMonto, MONEDAS, MOTIVOS_NOTA, redondear, TASA_IGV, UNIDADES } from "@/lib/formato";
+import { formatoCredito, formatoMonto, MONEDAS, montosLinea, MOTIVOS_NOTA, redondear, TASA_IGV, UNIDADES } from "@/lib/formato";
 
 /** Igual que el backend (Comprobante.LargoMaximoSustento). */
 const LARGO_SUSTENTO = 250;
@@ -80,12 +80,9 @@ export function FormularioNota({
       const cantidad = porItem ? numero(cantidades[l.orden] ?? "") || 0 : l.cantidad;
       // Igual que el backend: lo último que queda de una línea se acredita por diferencia, al céntimo.
       const cierra = cantidad > 0 && cantidad === disponible;
-      const valorVenta = cierra ? redondear(l.valorVenta - l.valorAcreditado) : redondear(cantidad * l.valorUnitario);
-      const igv = cierra
-        ? redondear(l.igv - l.igvAcreditado)
-        : l.afectacion === "Gravado"
-          ? redondear(valorVenta * TASA_IGV)
-          : 0;
+      const { valorVenta, igv } = cierra
+        ? { valorVenta: redondear(l.valorVenta - l.valorAcreditado), igv: redondear(l.igv - l.igvAcreditado) }
+        : montosLinea(l.afectacion, cantidad, l.valorUnitario, l.precioUnitario);
       return { linea: l, disponible, queda, cantidad, importe: redondear(valorVenta + igv), valorVenta, igv };
     });
 

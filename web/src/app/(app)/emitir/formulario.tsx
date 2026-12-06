@@ -11,7 +11,7 @@ import {
   MONEDAS,
   type Moneda,
   redondear,
-  TASA_IGV,
+  montosLinea,
   TIPOS_DOCUMENTO,
   UNIDADES,
 } from "@/lib/formato";
@@ -60,9 +60,8 @@ export function FormularioEmision({
       const producto = productos.find((p) => p.id === l.productoId);
       const cantidad = Number(l.cantidad.replace(",", "."));
       if (!producto || !(cantidad > 0)) return { producto, cantidad, valorVenta: 0, igv: 0 };
-      const valorVenta = redondear(cantidad * producto.valorUnitario);
-      // Igual que el backend: solo lo gravado lleva IGV.
-      const igv = producto.afectacion === "Gravado" ? redondear(valorVenta * TASA_IGV) : 0;
+      // Igual que el backend: solo lo gravado lleva IGV, y se cobra cantidad × precio con IGV.
+      const { valorVenta, igv } = montosLinea(producto.afectacion, cantidad, producto.valorUnitario, producto.precioUnitario);
       return { producto, cantidad, valorVenta, igv };
     });
     const operaciones = (Object.keys(AFECTACIONES) as Afectacion[]).map((a) => ({

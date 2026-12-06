@@ -22,6 +22,27 @@ public sealed class ComprobanteLinea
     private ComprobanteLinea() { }
 
     /// <summary>
+    /// Valor de venta e IGV de una línea. Lo gravado parte del precio con IGV, que es lo que el cliente ve y paga:
+    /// el importe es cantidad × precio y el IGV es lo que falta para llegar a él. Así un precio de S/ 100.00 da
+    /// un total de S/ 100.00 y no 100.01, como pasaría redondeando valor e IGV por separado. Si esa diferencia
+    /// se alejara del 18 % del valor en un céntimo o más (un precio que no sale de redondear el valor unitario,
+    /// o cantidades muy grandes), se calcula el IGV sobre el valor, para no salirse de lo que valida SUNAT.
+    /// </summary>
+    internal static (decimal ValorVenta, decimal Igv) Montos(
+        Afectacion afectacion, decimal cantidad, decimal valorUnitario, decimal precioUnitario)
+    {
+        var valorVenta = Domain.Montos.Redondear(cantidad * valorUnitario);
+        var igvDelValor = afectacion.IgvDe(valorVenta);
+        if (afectacion != Afectacion.Gravado)
+            return (valorVenta, igvDelValor);
+
+        var igvDelPrecio = Domain.Montos.Redondear(cantidad * precioUnitario) - valorVenta;
+        return Math.Abs(igvDelPrecio - valorVenta * Domain.Montos.TasaIgv) < 0.01m
+            ? (valorVenta, igvDelPrecio)
+            : (valorVenta, igvDelValor);
+    }
+
+    /// <summary>
     /// Línea de nota de crédito: copia los datos de la línea original con la cantidad acreditada.
     /// Si con esta nota la línea queda devuelta por completo, sus montos son lo que faltaba acreditar,
     /// no un cálculo nuevo: así la suma de las notas iguala al céntimo a la línea original
@@ -30,12 +51,9 @@ public sealed class ComprobanteLinea
     internal static ComprobanteLinea Acreditar(int orden, ComprobanteLinea original, decimal cantidad, Acreditado previo)
     {
         var cierra = previo.Cantidad + cantidad == original.Cantidad;
-        var valorVenta = cierra
-            ? original.ValorVenta - previo.ValorVenta
-            : Montos.Redondear(cantidad * original.ValorUnitario);
-        var igv = cierra
-            ? original.Igv - previo.Igv
-            : original.Afectacion.IgvDe(valorVenta);
+        var (valorVenta, igv) = cierra
+            ? (original.ValorVenta - previo.ValorVenta, original.Igv - previo.Igv)
+            : Montos(original.Afectacion, cantidad, original.ValorUnitario, original.PrecioUnitario);
         return new ComprobanteLinea
         {
             Orden = orden,
@@ -70,7 +88,8 @@ public sealed class ComprobanteLinea
         if (!Enum.IsDefined(afectacion))
             throw new DomainException($"Indica si el concepto {orden} es gravado, exonerado o inafecto.");
 
-        var valorVenta = Montos.Redondear(cantidad * valorUnitario);
+        var precioUnitario = afectacion.PrecioDesde(valorUnitario);
+        var (valorVenta, igv) = Montos(afectacion, cantidad, valorUnitario, precioUnitario);
         return new ComprobanteLinea
         {
             Orden = orden,
@@ -79,9 +98,9 @@ public sealed class ComprobanteLinea
             UnidadMedida = Catalogos.UnidadServicios,
             Cantidad = cantidad,
             ValorUnitario = valorUnitario,
-            PrecioUnitario = afectacion.PrecioDesde(valorUnitario),
+            PrecioUnitario = precioUnitario,
             ValorVenta = valorVenta,
-            Igv = afectacion.IgvDe(valorVenta),
+            Igv = igv,
             Afectacion = afectacion,
         };
     }
@@ -95,7 +114,7 @@ public sealed class ComprobanteLinea
     internal static ComprobanteLinea Descuento(int orden, string descripcion, decimal importe, Afectacion afectacion, ComprobanteLinea? original)
     {
         var gravado = afectacion == Afectacion.Gravado;
-        var valorVenta = gravado ? Montos.Redondear(importe / (1 + Montos.TasaIgv)) : importe;
+        var valorVenta = gravado ? Domain.Montos.Redondear(importe / (1 + Domain.Montos.TasaIgv)) : importe;
         return new ComprobanteLinea
         {
             Orden = orden,
@@ -119,7 +138,7 @@ public sealed class ComprobanteLinea
         if (cantidad <= 0)
             throw new DomainException($"La cantidad de {producto.Codigo} debe ser mayor que cero.");
 
-        var valorVenta = Montos.Redondear(cantidad * producto.ValorUnitario);
+        var (valorVenta, igv) = Montos(producto.Afectacion, cantidad, producto.ValorUnitario, producto.PrecioUnitario);
         return new ComprobanteLinea
         {
             Orden = orden,
@@ -130,7 +149,7 @@ public sealed class ComprobanteLinea
             ValorUnitario = producto.ValorUnitario,
             PrecioUnitario = producto.PrecioUnitario,
             ValorVenta = valorVenta,
-            Igv = producto.Afectacion.IgvDe(valorVenta),
+            Igv = igv,
             Afectacion = producto.Afectacion,
         };
     }
