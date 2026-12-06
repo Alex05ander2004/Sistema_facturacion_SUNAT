@@ -4,7 +4,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 19 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones y ventas al crédito en cuotas con su cobranza y ajustes. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 20 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones, ventas al crédito en cuotas con su cobranza y ajustes, y tipo de cambio del dólar. Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 Para probarlo sin instalar nada más que Docker, ver [Demo en un comando](#demo-en-un-comando).
 
@@ -88,7 +88,7 @@ docker compose --profile completo up --build
 
 Abre <http://localhost:3000>. La pantalla de ingreso muestra la cuenta de demostración, con un botón que la llena por ti. La API queda en <http://localhost:8080>, con su documentación interactiva (Scalar).
 
-- La base arranca con una empresa emisora, sus series, productos, clientes y una semana de ventas: 14 facturas y boletas emitidas entre hace seis días y hoy, una en dólares, una con detracción y tres al crédito (una con una cuota ya vencida), con productos gravados, exonerados e inafectos. Así el panel de inicio ya tiene historia.
+- La base arranca con una empresa emisora, sus series, productos, clientes y una semana de ventas: 16 facturas y boletas emitidas entre hace seis días y hoy, tres en dólares (una boleta sin documento y una factura con detracción), una con detracción en soles y tres al crédito (una con una cuota ya vencida), con productos gravados, exonerados e inafectos. También trae los tipos de cambio de la semana; el de hoy se consulta a SUNAT al emitir la primera venta en dólares. Así el panel de inicio ya tiene historia.
 - Esos comprobantes se envían solos al **servicio beta de SUNAT**, con el usuario público de pruebas `20000000001MODDATOS` / `moddatos`. En unos minutos pasan a **Aceptado** y tienen su CDR.
 - El beta a veces responde HTTP 401 cuando recibe varios envíos seguidos. El comprobante sigue Pendiente y el envío automático lo reintenta al minuto; no hace falta hacer nada.
 - La base de la demo usa el puerto 5434, el mismo que la de desarrollo: detén una antes de levantar la otra.
@@ -266,20 +266,29 @@ El sistema emite en soles (PEN) y en dólares (USD), los códigos del catálogo 
 - **Una moneda por comprobante.** El comprobante toma la moneda de sus productos; mezclar soles y dólares se rechaza. En la web, la emisión pregunta en qué moneda se cobra y solo ofrece los productos de esa moneda.
 - **Notas y bajas.** Las notas de crédito y débito heredan la moneda del comprobante que modifican. La comunicación de baja y el resumen diario llevan los importes en esa misma moneda.
 - **XML y PDF.** `DocumentCurrencyCode` y cada `currencyID` van en la moneda del comprobante. El importe en letras cierra con «DÓLARES AMERICANOS» y el PDF muestra US$.
-- **Boletas en dólares.** Una boleta sin identificar al comprador cabe hasta S/ 700. El sistema no lleva tipo de cambio, así que no puede saber si una boleta en dólares pasa ese límite: le pide siempre DNI o RUC.
-- El servicio beta de SUNAT aceptó, en dólares, una factura, una boleta, notas de crédito (descuento y devolución) y de débito, una comunicación de baja y un resumen diario, todos con código 0 y sin observaciones.
+- **Boletas en dólares.** Una boleta sin identificar al comprador cabe hasta S/ 700: en dólares, el total se convierte con el tipo de cambio del día (ver abajo). Si no hay tipo de cambio, se pide DNI o RUC.
+- El servicio beta de SUNAT aceptó, en dólares, una factura, una boleta (también una sin documento), notas de crédito (descuento y devolución) y de débito, una comunicación de baja y un resumen diario, todos con código 0 y sin observaciones.
 
 ### Detracciones
 
 Una factura por un servicio sujeto al SPOT (Anexo 3) indica que el cliente debe depositar un porcentaje del total en la cuenta de detracciones del vendedor en el Banco de la Nación.
 
-- **Cuándo.** Solo facturas en soles de más de S/ 700. Al emitir, la web pregunta por el servicio cuando la factura pasa ese monto; en la API es el campo opcional `detraccion` con el código del catálogo 54 (por ejemplo `037`).
+- **Cuándo.** Solo facturas de más de S/ 700; en dólares, el total se convierte con el tipo de cambio del día. Al emitir, la web pregunta por el servicio cuando la factura pasa ese monto; en la API es el campo opcional `detraccion` con el código del catálogo 54 (por ejemplo `037`).
 - **Servicios y porcentajes.** Diez numerales del Anexo 3: 4 % en construcción, 10 % en arrendamiento de bienes muebles, movimiento de carga, comisión mercantil, fabricación por encargo y transporte de personas, y 12 % en intermediación laboral, mantenimiento y reparación, otros servicios empresariales y demás servicios gravados. Los bienes (Anexos 1 y 2) y el transporte de carga, que usa valores referenciales, quedan fuera.
 - **Cuenta.** El administrador la registra en **Empresa**. Cada factura guarda la cuenta que tenía la empresa al emitirla, así que cambiarla no altera lo ya emitido.
 - **XML.** Tipo de operación `1001`, leyenda `2006` "Operación sujeta a detracción", `PaymentMeans` con la cuenta (medio de pago `001`, depósito en cuenta) y `PaymentTerms` con el código, el porcentaje y el monto, siempre en soles.
 - **PDF y web.** La representación impresa y el detalle muestran el servicio, el porcentaje, el monto y la cuenta.
-- **Dólares.** La detracción se informa en soles con el tipo de cambio del día; como el sistema no lo maneja, rechaza la detracción en facturas en dólares.
-- El servicio beta de SUNAT aceptó facturas con detracción de S/ 815.00 y S/ 900.00 (servicio 037, 12 %) con código 0 y sin observaciones.
+- **Dólares.** La detracción se calcula y se informa en soles: el total convertido al tipo de cambio por el porcentaje (US$ 300 a 3.478 al 12 % son S/ 125.21). Las cuotas y lo que falta cobrar siguen en dólares: el total menos la detracción convertida de vuelta (US$ 36.00).
+- El servicio beta de SUNAT aceptó facturas con detracción de S/ 815.00 y S/ 900.00 y una de US$ 300.00 con S/ 125.21 de detracción (servicio 037, 12 %), con código 0 y sin observaciones.
+
+### Tipo de cambio
+
+Las ventas en dólares guardan el tipo de cambio venta del día en que se emiten. Con él se comparan en soles los límites de SUNAT y se calcula la detracción.
+
+- **De dónde sale.** SUNAT publica cada día el tipo de cambio compra y venta en `https://www.sunat.gob.pe/a/txt/tipoCambio.txt`, sin clave. La primera venta en dólares del día lo consulta y lo guarda; las siguientes usan el guardado. Si SUNAT no responde, el administrador lo registra a mano en **Empresa**.
+- **Fines de semana y feriados.** SUNAT no publica esos días: rige el último publicado, hasta siete días atrás. Sin ninguno en ese plazo, la boleta en dólares sin documento y la detracción en dólares se rechazan con un mensaje que remite a Empresa.
+- **Lo emitido no cambia.** Cada comprobante guarda su tipo de cambio, y sus notas de crédito y débito heredan el del comprobante que modifican. Registrar otro valor para un día ya pasado solo afecta lo que se emita después.
+- **Web y PDF.** Al emitir en dólares, el resumen muestra el total en soles y de dónde salió el tipo de cambio. El detalle y la representación impresa lo muestran, y el panel suma las ventas del día y del mes en soles.
 
 ### Ventas al crédito
 
@@ -321,9 +330,11 @@ Una factura se paga al contado o al crédito en cuotas, cada una con su monto y 
 | `GET` | `/api/series`, `/api/emisor` | Configuración del emisor |
 | `PUT` | `/api/emisor/cuenta-detracciones` | Registra o quita la cuenta de detracciones del Banco de la Nación (solo administradores) |
 | `GET` | `/api/detracciones` | Servicios sujetos a detracción con su porcentaje |
+| `GET` | `/api/tipo-cambio` | Tipo de cambio que rige hoy (o en la `fecha` indicada), con su origen: SUNAT o registrado a mano |
+| `PUT` | `/api/tipo-cambio` | Registra el tipo de cambio compra y venta de un día (solo administradores) |
 | `POST` | `/api/comprobantes/{id}/cuotas/{numero}/cobro` | Registra el cobro de una cuota del cronograma vigente (hoy, o la `fecha` indicada). `id` es la factura o la nota de ajuste que fijó la cuota |
 | `DELETE` | `/api/comprobantes/{id}/cuotas/{numero}/cobro` | Deshace el cobro de una cuota |
-| `GET` | `/api/panel` | Ventas de hoy y del mes por moneda (con su IGV), ventas de los últimos 30 días, lo que necesita atención y lo que falta cobrar |
+| `GET` | `/api/panel` | Ventas de hoy y del mes por moneda (con su IGV) y en soles, ventas de los últimos 30 días, lo que necesita atención y lo que falta cobrar |
 | `POST` | `/api/auth/ingresar` | Inicia sesión y devuelve el token (`Authorization: Bearer ...`) |
 | `GET` | `/api/auth/yo` | Usuario de la sesión |
 | `POST` | `/api/auth/clave` | Cambia la contraseña propia y devuelve un token nuevo |
@@ -383,9 +394,10 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 17: detracciones.** Facturas por servicios del Anexo 3 del SPOT, con tipo de operación 1001, leyenda, cuenta del Banco de la Nación, porcentaje y monto en el XML, el PDF y la web; cuenta de la empresa en la nueva pantalla Empresa. Probado contra el servicio beta.
 - [x] **Etapa 18: ventas al crédito.** Facturas en cuotas con monto y vencimiento en el XML, el PDF y la web; registro de cobros por cuota y sección Por cobrar en el panel. Probado contra el servicio beta.
 - [x] **Etapa 19: notas de crédito sobre ventas al crédito.** Las notas rebajan lo que falta cobrar y la nota de ajuste (motivo 13) cambia montos y fechas de las cuotas, con importes en cero. Probado contra el servicio beta.
-- [ ] **Ideas para seguir:** tipo de cambio (boletas en dólares sin documento y detracciones en dólares), detracciones por venta de bienes, exportaciones e IVAP.
+- [x] **Etapa 20: tipo de cambio.** El tipo de cambio venta del día, consultado a SUNAT o registrado a mano, queda en cada venta en dólares: habilita boletas en dólares sin documento y detracciones en dólares, y el panel suma en soles. Probado contra el servicio beta.
+- [ ] **Ideas para seguir:** detracciones por venta de bienes, exportaciones e IVAP.
 
-Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09, 10 y 13), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.
+Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares. Quedan fuera, por ahora, las operaciones gratuitas, las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09 y 10), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.
 
 ## Notas sobre SUNAT
 

@@ -103,6 +103,8 @@ public sealed class GeneradorPdf : IGeneradorPdf
                 col.Spacing(2);
                 Campo(col, "Fecha de emisión", c.FechaEmision.ToString("dd/MM/yyyy", Inv));
                 Campo(col, "Moneda", Monedas.Nombre(c.Moneda));
+                if (c.TipoCambio is { } tipoCambio)
+                    Campo(col, "Tipo de cambio", TipoCambio.Formato(tipoCambio));
                 if (c.Tipo == TipoComprobante.Factura || c.FormaPago == FormaPago.Credito)
                     Campo(col, "Forma de pago", c.FormaPago == FormaPago.Credito ? "Crédito" : "Contado");
             });

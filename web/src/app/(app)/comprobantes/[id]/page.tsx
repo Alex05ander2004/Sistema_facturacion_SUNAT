@@ -225,6 +225,15 @@ async function Detalle({
                 fuerte
                 credito={esCredito}
               />
+              {c.tipoCambio !== null && (
+                <p className="pt-1.5 text-right text-[13px] text-texto-suave">
+                  Tipo de cambio {c.tipoCambio.toFixed(3)}: son{" "}
+                  {formatoMonto(
+                    Math.round(c.total * c.tipoCambio * 100) / 100,
+                    "PEN",
+                  )}
+                </p>
+              )}
             </dl>
           </section>
 

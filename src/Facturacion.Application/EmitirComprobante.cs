@@ -22,15 +22,23 @@ public sealed class EmitirComprobante(
     IFacturacionDbContext db,
     IGeneradorXml generador,
     IFirmadorXml firmador,
-    IReloj reloj)
+    IReloj reloj,
+    TiposDeCambio tiposDeCambio)
 {
-    public Task<Comprobante> EjecutarAsync(EmitirComprobanteSolicitud solicitud, CancellationToken ct = default)
+    public async Task<Comprobante> EjecutarAsync(EmitirComprobanteSolicitud solicitud, CancellationToken ct = default)
     {
+        // En dólares hace falta el tipo de cambio del día; se consulta antes de bloquear la serie, que puede tardar.
+        var ids = solicitud.Items.Select(i => i.ProductoId).Distinct().ToList();
+        var tipoCambio = await db.Productos.AnyAsync(p => ids.Contains(p.Id) && p.Moneda != Monedas.Soles, ct)
+            ? (await tiposDeCambio.ParaAsync(reloj.Hoy, ct))?.Venta
+            : null;
+
         var codigoSerie = solicitud.Serie.Trim().ToUpperInvariant();
-        return db.ConSerieBloqueadaAsync(codigoSerie, serie => EmitirAsync(serie, solicitud, ct), ct);
+        return await db.ConSerieBloqueadaAsync(codigoSerie, serie => EmitirAsync(serie, solicitud, tipoCambio, ct), ct);
     }
 
-    private async Task<Comprobante> EmitirAsync(Serie serie, EmitirComprobanteSolicitud solicitud, CancellationToken ct)
+    private async Task<Comprobante> EmitirAsync(
+        Serie serie, EmitirComprobanteSolicitud solicitud, decimal? tipoCambio, CancellationToken ct)
     {
         var cliente = await db.Clientes.FindAsync([solicitud.ClienteId], ct)
             ?? throw new DomainException($"El cliente {solicitud.ClienteId} no existe.");
@@ -46,7 +54,7 @@ public sealed class EmitirComprobante(
 
         var emisor = await db.Emisores.SingleAsync(ct);
 
-        var comprobante = Comprobante.Emitir(serie, cliente, reloj.Hoy, items);
+        var comprobante = Comprobante.Emitir(serie, cliente, reloj.Hoy, items, tipoCambio);
         if (!string.IsNullOrWhiteSpace(solicitud.Detraccion))
             comprobante.SujetarADetraccion(solicitud.Detraccion, emisor.CuentaDetracciones);
         if (solicitud.Cuotas is { Count: > 0 } cuotas)

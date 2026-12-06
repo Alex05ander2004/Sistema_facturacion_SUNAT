@@ -27,6 +27,9 @@ public sealed class ApiDePrueba : WebApplicationFactory<Program>, IAsyncLifetime
 
     public SunatFalsa Sunat { get; } = new();
 
+    /// <summary>El tipo de cambio que "publica SUNAT" en las pruebas: S/ 3.478 por dólar, con la fecha de hoy.</summary>
+    public TipoCambioFalso TipoCambio { get; } = new();
+
     /// <summary>
     /// Demora al firmar. Alarga a propósito el tiempo entre leer y guardar un comprobante, para que
     /// las pruebas de concurrencia choquen siempre y no solo cuando el azar lo quiera.
@@ -73,6 +76,7 @@ public sealed class ApiDePrueba : WebApplicationFactory<Program>, IAsyncLifetime
         builder.ConfigureTestServices(s =>
         {
             s.AddSingleton<IClienteSunat>(Sunat);
+            s.AddSingleton<IFuenteTipoCambio>(TipoCambio);
             s.AddSingleton<Facturacion.Infrastructure.Firma.FirmadorXml>();
             s.AddSingleton<IFirmadorXml>(sp => new FirmadorLento(
                 sp.GetRequiredService<Facturacion.Infrastructure.Firma.FirmadorXml>(), () => DemoraFirma));
@@ -199,4 +203,18 @@ internal sealed class FirmadorLento(IFirmadorXml real, Func<TimeSpan> demora) : 
 public sealed class ColeccionApi : ICollectionFixture<ApiDePrueba>
 {
     public const string Nombre = "API con PostgreSQL";
+}
+
+/// <summary>Fuente de tipo de cambio sin red: publica 3.474 / 3.478 con la fecha de hoy en Perú, o nada si no responde.</summary>
+public sealed class TipoCambioFalso : IFuenteTipoCambio
+{
+    public bool Responde { get; set; } = true;
+    public int Consultas { get; private set; }
+
+    public Task<TipoCambio?> ConsultarAsync(CancellationToken ct = default)
+    {
+        Consultas++;
+        var hoy = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("America/Lima")).DateTime);
+        return Task.FromResult(Responde ? Facturacion.Domain.TipoCambio.Crear(hoy, 3.474m, 3.478m, OrigenTipoCambio.Sunat) : null);
+    }
 }

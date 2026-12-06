@@ -189,6 +189,10 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                     b.Property<int>("Tipo")
                         .HasColumnType("integer");
 
+                    b.Property<decimal?>("TipoCambio")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
+
                     b.Property<decimal>("Total")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
@@ -518,6 +522,29 @@ namespace Facturacion.Infrastructure.Persistencia.Migraciones
                         .IsUnique();
 
                     b.ToTable("series", (string)null);
+                });
+
+            modelBuilder.Entity("Facturacion.Domain.TipoCambio", b =>
+                {
+                    b.Property<DateOnly>("Fecha")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Compra")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<decimal>("Venta")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
+
+                    b.HasKey("Fecha");
+
+                    b.ToTable("tipos_cambio", (string)null);
                 });
 
             modelBuilder.Entity("Facturacion.Domain.Usuario", b =>

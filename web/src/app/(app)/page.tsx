@@ -167,6 +167,13 @@ function FilaCuadre({
             {formatoMonto(m.total, m.moneda)}
           </span>
         ))}
+        {monedas.some((m) => m.moneda !== "PEN") && (
+          <span className="block text-[13px] font-normal text-texto-suave">
+            todo en soles {formatoMonto(periodo.enSoles, "PEN")}
+            {periodo.sinTipoCambio > 0 &&
+              `; faltan ${periodo.sinTipoCambio} sin tipo de cambio`}
+          </span>
+        )}
       </td>
       <td className="monto text-right whitespace-nowrap text-texto-suave">
         {monedas.map((m) => (

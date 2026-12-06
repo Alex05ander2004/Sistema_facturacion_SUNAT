@@ -96,7 +96,12 @@ public class EmisionTests(ApiDePrueba api)
             items = new[] { new { productoId = Semilla.Cafe, cantidad = 1m }, new { productoId = Semilla.Licencia, cantidad = 1m } },
         });
         Assert.Equal(HttpStatusCode.BadRequest, mezcla.StatusCode);
-        var boleta = await http.PostAsJsonAsync("/api/comprobantes", Solicitud("B001", Semilla.ClientesVarios, Semilla.Licencia));
+        // US$ 300.00 sin documento pasan de S/ 700 al tipo de cambio del día.
+        var boleta = await http.PostAsJsonAsync("/api/comprobantes", new
+        {
+            serie = "B001", clienteId = Semilla.ClientesVarios,
+            items = new[] { new { productoId = Semilla.Licencia, cantidad = 3m } },
+        });
         Assert.Equal(HttpStatusCode.BadRequest, boleta.StatusCode);
 
         var nuevo = await http.PostAsJsonAsync("/api/productos",

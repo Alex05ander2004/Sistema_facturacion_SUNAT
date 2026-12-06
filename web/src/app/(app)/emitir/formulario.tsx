@@ -11,6 +11,7 @@ import type {
   Producto,
   Serie,
   ServicioDetraccion,
+  TipoCambio,
 } from "@/lib/api";
 import {
   AFECTACIONES,
@@ -28,7 +29,7 @@ import {
 /** Desde este total una boleta debe identificar al comprador (igual que el backend). */
 const LIMITE_BOLETA_SIN_DOCUMENTO = 700;
 
-/** Desde más de este total una factura en soles puede estar sujeta a detracción (igual que el backend). */
+/** Desde más de este total, en soles, una factura puede estar sujeta a detracción (igual que el backend). */
 const MINIMO_DETRACCION = 700;
 
 interface Linea {
@@ -44,6 +45,7 @@ export function FormularioEmision({
   boletasPorResumen,
   servicios,
   cuentaDetracciones,
+  tipoCambio,
 }: {
   series: Serie[];
   clientes: Cliente[];
@@ -53,6 +55,8 @@ export function FormularioEmision({
   /** Servicios sujetos a detracción, con su porcentaje. */
   servicios: ServicioDetraccion[];
   cuentaDetracciones: string | null;
+  /** El que rige hoy; null si no hay. En dólares, los límites en soles se comparan con él. */
+  tipoCambio: TipoCambio | null;
 }) {
   const idBase = useId();
   const [serie, setSerie] = useState(series[0]?.codigo ?? "");
@@ -112,28 +116,34 @@ export function FormularioEmision({
     return { filas, operaciones, igv, total: redondear(valor + igv) };
   }, [lineas, productos]);
 
-  // El límite es en soles y el sistema no lleva tipo de cambio: en dólares la boleta siempre identifica al comprador.
+  // Los límites son en soles: en dólares, el total se convierte con el tipo de cambio venta de hoy (igual que el backend).
+  const tc = moneda === "PEN" ? 1 : tipoCambio?.venta;
+  const totalEnSoles = tc === undefined ? null : redondear(calculo.total * tc);
   const boletaSinDocumentoExcedida =
     !esFactura &&
     cliente?.tipoDocumento === "SinDocumento" &&
-    (moneda !== "PEN" || calculo.total > LIMITE_BOLETA_SIN_DOCUMENTO);
+    (totalEnSoles === null || totalEnSoles > LIMITE_BOLETA_SIN_DOCUMENTO);
   const avisoBoleta =
-    moneda === "PEN"
-      ? `Una boleta mayor a S/ ${LIMITE_BOLETA_SIN_DOCUMENTO} debe identificar al comprador con DNI o RUC.`
-      : `Una boleta en dólares debe identificar al comprador con DNI o RUC: el límite es de S/ ${LIMITE_BOLETA_SIN_DOCUMENTO} y el sistema no lleva tipo de cambio.`;
+    totalEnSoles === null
+      ? `Una boleta en dólares sin documento se compara en soles con el límite de S/ ${LIMITE_BOLETA_SIN_DOCUMENTO}, y no hay tipo de cambio de hoy. Pide a un administrador que lo registre en Empresa o identifica al comprador.`
+      : `Una boleta mayor a S/ ${LIMITE_BOLETA_SIN_DOCUMENTO} debe identificar al comprador con DNI o RUC${moneda === "PEN" ? "." : `: ${formatoMonto(calculo.total, moneda)} son ${formatoMonto(totalEnSoles)}.`}`;
 
-  // La detracción solo cabe en facturas en soles de más de S/ 700; si deja de caber, se ignora lo elegido.
+  // La detracción cabe en facturas de más de S/ 700 (en dólares, al tipo de cambio); si deja de caber, se ignora lo elegido.
   const admiteDetraccion =
-    esFactura && moneda === "PEN" && calculo.total > MINIMO_DETRACCION;
+    esFactura && totalEnSoles !== null && totalEnSoles > MINIMO_DETRACCION;
   const servicio = admiteDetraccion
     ? servicios.find((s) => s.codigo === codigoDetraccion)
     : undefined;
-  const montoDetraccion = servicio
-    ? redondear((calculo.total * servicio.porcentaje) / 100)
-    : 0;
+  // Se deposita en soles; en la moneda de la factura, al mismo tipo de cambio.
+  const montoDetraccion =
+    servicio && totalEnSoles !== null
+      ? redondear((totalEnSoles * servicio.porcentaje) / 100)
+      : 0;
+  const detraccionEnMoneda =
+    moneda === "PEN" || !tc ? montoDetraccion : redondear(montoDetraccion / tc);
 
   // Al crédito, las cuotas suman lo que el cliente paga a la empresa: el total menos la detracción.
-  const pendiente = redondear(calculo.total - montoDetraccion);
+  const pendiente = redondear(calculo.total - detraccionEnMoneda);
   const credito = esFactura && alCredito;
   const cuotas = useCuotas(pendiente, hoy);
 
@@ -503,6 +513,38 @@ export function FormularioEmision({
             </div>
           </dl>
 
+          {moneda !== "PEN" &&
+            (tipoCambio ? (
+              <p className="text-sm text-texto-suave">
+                Al tipo de cambio{" "}
+                <span className="monto text-texto">
+                  {tipoCambio.venta.toFixed(3)}
+                </span>{" "}
+                ({tipoCambio.origen === "Sunat" ? "SUNAT" : "registrado a mano"}
+                ,{" "}
+                <span className="monto">{formatoFecha(tipoCambio.fecha)}</span>)
+                {totalEnSoles !== null && calculo.total > 0 && (
+                  <>
+                    {" "}
+                    son{" "}
+                    <span className="monto font-semibold text-texto">
+                      {formatoMonto(totalEnSoles)}
+                    </span>
+                  </>
+                )}
+                .
+              </p>
+            ) : (
+              <Aviso tipo="info">
+                No hay tipo de cambio de hoy: SUNAT no respondió y nadie lo
+                registró. La factura se emite igual, pero sin él no caben la
+                detracción ni una boleta sin documento.{" "}
+                <Link href="/empresa" className="enlace">
+                  Registrarlo
+                </Link>
+              </Aviso>
+            ))}
+
           {credito && cuotas.cuotas[0]?.vencimiento && (
             <p className="text-sm text-texto-suave">
               Al crédito en {cuotas.cuotas.length}{" "}
@@ -546,6 +588,15 @@ export function FormularioEmision({
                   <span className="monto font-semibold text-texto">
                     {formatoMonto(montoDetraccion)}
                   </span>{" "}
+                  {moneda !== "PEN" && (
+                    <>
+                      (
+                      <span className="monto">
+                        {formatoMonto(detraccionEnMoneda, moneda)}
+                      </span>
+                      ){" "}
+                    </>
+                  )}
                   en la cuenta{" "}
                   <span className="monto whitespace-nowrap text-texto">
                     {cuentaDetracciones}

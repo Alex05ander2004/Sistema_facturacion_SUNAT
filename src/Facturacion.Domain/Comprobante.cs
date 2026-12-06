@@ -260,6 +260,24 @@ public sealed class Comprobante
     public decimal? DetraccionMonto { get; private set; }
     public string? DetraccionCuenta { get; private set; }
 
+    /// <summary>
+    /// En un comprobante en dólares, el tipo de cambio venta del día en que se emitió (en una nota, el del comprobante
+    /// que modifica). Null en soles, o si al emitir no había tipo de cambio registrado.
+    /// </summary>
+    public decimal? TipoCambio { get; private set; }
+
+    /// <summary>
+    /// Un monto del comprobante en soles: igual si va en soles; en dólares, con su tipo de cambio. Null si no tiene.
+    /// </summary>
+    public decimal? EnSoles(decimal monto) =>
+        Moneda == Monedas.Soles ? monto : TipoCambio is { } tc ? Montos.Redondear(monto * tc) : null;
+
+    /// <summary>La detracción en la moneda del comprobante: en dólares, el monto en soles al tipo de cambio.</summary>
+    public decimal DetraccionEnMoneda =>
+        DetraccionMonto is not { } monto ? 0m
+        : Moneda == Monedas.Soles ? monto
+        : Montos.Redondear(monto / TipoCambio!.Value);
+
     /// <summary>Solo las facturas indican forma de pago; las demás quedan al contado.</summary>
     public FormaPago FormaPago { get; private set; } = FormaPago.Contado;
 
@@ -283,7 +301,7 @@ public sealed class Comprobante
     /// <remarks>En una nota de ajuste de cuotas (motivo 13), lo que suman sus cuotas: la nota no lleva importes.</remarks>
     public decimal MontoPendiente => MotivoNota == MotivoNotaCredito.AjusteCuotas
         ? _cuotas.Sum(q => q.Monto)
-        : Total - (DetraccionMonto ?? 0m);
+        : Total - DetraccionEnMoneda;
 
     /// <summary>Número completo, por ejemplo F001-123.</summary>
     public string Numero => $"{Serie}-{Correlativo}";
@@ -294,7 +312,8 @@ public sealed class Comprobante
         Serie serie,
         Cliente cliente,
         DateOnly fechaEmision,
-        IReadOnlyCollection<(Producto Producto, decimal Cantidad)> items)
+        IReadOnlyCollection<(Producto Producto, decimal Cantidad)> items,
+        decimal? tipoCambio = null)
     {
         if (items.Count == 0)
             throw new DomainException("El comprobante debe tener al menos un producto.");
@@ -321,6 +340,7 @@ public sealed class Comprobante
             ClienteNumeroDocumento = cliente.NumeroDocumento,
             ClienteRazonSocial = cliente.RazonSocial,
             ClienteDireccion = cliente.Direccion,
+            TipoCambio = moneda == Monedas.Soles ? null : tipoCambio,
         };
 
         var orden = 1;
@@ -331,15 +351,18 @@ public sealed class Comprobante
 
         if (serie.Tipo == TipoComprobante.Boleta && cliente.TipoDocumento == TipoDocumentoIdentidad.SinDocumento)
         {
-            if (moneda == Monedas.Soles && comprobante.Total > LimiteBoletaSinDocumento)
+            // El límite es en soles: una boleta en dólares se compara con su tipo de cambio.
+            if (comprobante.EnSoles(comprobante.Total) is not { } enSoles)
                 throw new DomainException(
-                    $"Una boleta mayor a S/ {LimiteBoletaSinDocumento:0} debe identificar al comprador con DNI o RUC.");
-            // El límite es en soles y el sistema no guarda tipo de cambio: no puede saber si una boleta
-            // en dólares lo pasa. Se pide identificar siempre al comprador, que es lo seguro.
-            if (moneda != Monedas.Soles)
+                    "Una boleta en dólares sin documento se compara en soles con el límite de "
+                    + $"S/ {LimiteBoletaSinDocumento:0}, y no hay tipo de cambio para el {fechaEmision:dd/MM/yyyy}. "
+                    + "Regístralo en Empresa o identifica al comprador con DNI o RUC.");
+            if (enSoles > LimiteBoletaSinDocumento)
                 throw new DomainException(
-                    "Una boleta en dólares debe identificar al comprador con DNI o RUC: el límite para no hacerlo "
-                    + $"es de S/ {LimiteBoletaSinDocumento:0} y el sistema no lleva tipo de cambio.");
+                    $"Una boleta mayor a S/ {LimiteBoletaSinDocumento:0} debe identificar al comprador con DNI o RUC"
+                    + (moneda == Monedas.Soles
+                        ? "."
+                        : $": {Montos.Formato(comprobante.Total, moneda)} al tipo de cambio {Domain.TipoCambio.Formato(comprobante.TipoCambio!.Value)} son {Montos.Formato(enSoles, Monedas.Soles)}."));
         }
 
         // El correlativo se toma al final, para no consumir números si algo falla.
@@ -402,6 +425,7 @@ public sealed class Comprobante
             ReferenciaTipo = original.Tipo,
             ReferenciaNumero = original.Numero,
             ReferenciaFecha = original.FechaEmision,
+            TipoCambio = original.TipoCambio,
             MotivoNota = motivo,
             SustentoNota = sustento,
         };
@@ -551,6 +575,7 @@ public sealed class Comprobante
             ReferenciaTipo = original.Tipo,
             ReferenciaNumero = original.Numero,
             ReferenciaFecha = original.FechaEmision,
+            TipoCambio = original.TipoCambio,
             MotivoDebito = motivo,
             SustentoNota = sustento,
         };
@@ -703,17 +728,19 @@ public sealed class Comprobante
             throw new DomainException("Solo las facturas indican detracción.");
         var servicio = Detracciones.Buscar(codigo)
             ?? throw new DomainException($"El código {codigo} no es un servicio sujeto a detracción que el sistema maneje.");
-        if (Moneda != "PEN")
-            throw new DomainException(
-                "Una factura en dólares informa la detracción en soles, con el tipo de cambio del día. El sistema todavía no maneja tipo de cambio.");
-        if (Total <= Detracciones.MontoMinimo)
-            throw new DomainException($"La detracción se aplica a operaciones de más de S/ {Detracciones.MontoMinimo:0.00}.");
+        // La detracción se deposita en soles: en dólares, el total se convierte con el tipo de cambio del día.
+        var totalEnSoles = EnSoles(Total) ?? throw new DomainException(
+            $"Una factura en dólares calcula la detracción en soles, y no hay tipo de cambio para el {FechaEmision:dd/MM/yyyy}. "
+            + "Regístralo en Empresa.");
+        if (totalEnSoles <= Detracciones.MontoMinimo)
+            throw new DomainException($"La detracción se aplica a operaciones de más de S/ {Detracciones.MontoMinimo:0.00}"
+                + (Moneda == Monedas.Soles ? "." : $": {Montos.Formato(Total, Moneda)} al tipo de cambio {Domain.TipoCambio.Formato(TipoCambio!.Value)} son {Montos.Formato(totalEnSoles, Monedas.Soles)}."));
         if (string.IsNullOrWhiteSpace(cuenta))
             throw new DomainException("Registra primero la cuenta de detracciones de la empresa en el Banco de la Nación.");
 
         DetraccionCodigo = servicio.Codigo;
         DetraccionPorcentaje = servicio.Porcentaje;
-        DetraccionMonto = Detracciones.MontoDe(Total, servicio);
+        DetraccionMonto = Detracciones.MontoDe(totalEnSoles, servicio);
         DetraccionCuenta = Detracciones.NormalizarCuenta(cuenta);
     }
 

@@ -72,6 +72,15 @@ public static class DatosDemo
             .GroupBy(c => c.TipoDocumento).ToDictionary(g => g.Key, g => g.First().Id);
         var hoy = scope.ServiceProvider.GetRequiredService<IReloj>().Hoy;
 
+        // Tipos de cambio de la semana pasada, para las ventas en dólares de esos días. El de hoy se consulta a SUNAT.
+        for (var dias = 7; dias >= 1; dias--)
+        {
+            var fecha = hoy.AddDays(-dias);
+            if (!await db.TiposCambio.AnyAsync(t => t.Fecha == fecha, ct))
+                db.TiposCambio.Add(TipoCambio.Crear(fecha, 3.468m + dias * 0.002m, 3.474m + dias * 0.002m, OrigenTipoCambio.Manual));
+        }
+        await db.SaveChangesAsync(ct);
+
         EmitirComprobanteSolicitud Venta(string serie, TipoDocumentoIdentidad cliente, params (string Codigo, decimal Cantidad)[] items) =>
             new(serie, clientes[cliente], items.Select(i => new ItemSolicitud(productos[i.Codigo], i.Cantidad)).ToList());
 
@@ -88,6 +97,10 @@ public static class DatosDemo
                 with { Cuotas = [new(330.00m, hoy.AddDays(11)), new(330.00m, hoy.AddDays(41))] }),
             (4, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("SAN-001", 2m), ("CAF-001", 2m))),
             (3, Venta("F001", TipoDocumentoIdentidad.Ruc, ("CAF-001", 30m))),
+            // US$ 100.00 sin documento: al tipo de cambio del día no llega a S/ 700.
+            (3, Venta("B001", TipoDocumentoIdentidad.SinDocumento, ("LIC-001", 1m))),
+            // US$ 300.00 en licencias: pasa de S/ 700 al tipo de cambio, así que la detracción se calcula en soles.
+            (2, Venta("F001", TipoDocumentoIdentidad.Ruc, ("LIC-001", 3m)) with { Detraccion = "037" }),
             (2, Venta("F001", TipoDocumentoIdentidad.Ruc, ("SRV-001", 1m), ("SAN-001", 6m))),
             (2, Venta("B001", TipoDocumentoIdentidad.Dni, ("LIB-001", 1m))),
             // S/ 815.00 en servicios: sujeta a detracción del 12 % (demás servicios gravados con el IGV).

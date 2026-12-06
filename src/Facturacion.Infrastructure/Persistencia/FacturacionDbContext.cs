@@ -15,6 +15,7 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
     public DbSet<Usuario> Usuarios => Set<Usuario>();
     public DbSet<ComunicacionBaja> Bajas => Set<ComunicacionBaja>();
     public DbSet<ResumenDiario> Resumenes => Set<ResumenDiario>();
+    public DbSet<TipoCambio> TiposCambio => Set<TipoCambio>();
 
     public async Task<T> ConSerieBloqueadaAsync<T>(
         string codigoSerie, Func<Serie, Task<T>> operacion, CancellationToken ct = default)
@@ -164,6 +165,8 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Property(x => x.DetraccionCodigo).HasMaxLength(3).IsFixedLength();
             e.Property(x => x.DetraccionPorcentaje).HasPrecision(5, 2);
             e.Property(x => x.DetraccionMonto).HasPrecision(12, 2);
+            e.Property(x => x.TipoCambio).HasPrecision(6, 3);
+            e.Ignore(x => x.DetraccionEnMoneda);
             e.Property(x => x.DetraccionCuenta).HasMaxLength(25);
             e.Property(x => x.FormaPago).HasConversion<string>().HasMaxLength(10)
                 .HasDefaultValue(FormaPago.Contado).HasSentinel(FormaPago.Contado);
@@ -218,6 +221,15 @@ public sealed class FacturacionDbContext(DbContextOptions<FacturacionDbContext> 
             e.Ignore(x => x.Identificador);
             e.Ignore(x => x.ComprobanteNumero);
             e.Ignore(x => x.EnCurso);
+        });
+
+        b.Entity<TipoCambio>(e =>
+        {
+            e.ToTable("tipos_cambio");
+            e.HasKey(x => x.Fecha);
+            e.Property(x => x.Compra).HasPrecision(6, 3);
+            e.Property(x => x.Venta).HasPrecision(6, 3);
+            e.Property(x => x.Origen).HasConversion<string>().HasMaxLength(10);
         });
 
         b.Entity<ResumenDiario>(e =>

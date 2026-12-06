@@ -13,6 +13,7 @@ public interface IFacturacionDbContext
     DbSet<Usuario> Usuarios { get; }
     DbSet<ComunicacionBaja> Bajas { get; }
     DbSet<ResumenDiario> Resumenes { get; }
+    DbSet<TipoCambio> TiposCambio { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 

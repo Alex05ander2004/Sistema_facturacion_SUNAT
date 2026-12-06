@@ -353,6 +353,29 @@ export async function cambiarCuentaDetracciones(
   }
 }
 
+export async function registrarTipoCambio(
+  _: Resultado,
+  datos: FormData,
+): Promise<Resultado> {
+  const fecha = String(datos.get("fecha") ?? "");
+  const compra = Number(String(datos.get("compra") ?? "").replace(",", "."));
+  const venta = Number(String(datos.get("venta") ?? "").replace(",", "."));
+  if (!fecha || !(compra > 0) || !(venta > 0))
+    return {
+      error: "Escribe la fecha y los tipos de cambio de compra y de venta.",
+      valores: valoresDe(datos),
+    };
+  try {
+    const t = await api.registrarTipoCambio({ fecha, compra, venta });
+    refresh();
+    return {
+      ok: `Listo. El tipo de cambio del ${t.fecha.split("-").reverse().join("/")} queda en ${t.venta.toFixed(3)} (venta).`,
+    };
+  } catch (e) {
+    return { error: motivo(e), valores: valoresDe(datos) };
+  }
+}
+
 export async function cambiarEnvioBoletas(
   _: Resultado,
   datos: FormData,

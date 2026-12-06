@@ -67,7 +67,7 @@ public sealed record ComprobanteDetalle(
     RespuestaSunat Sunat, IReadOnlyList<LineaDetalle> Lineas, DatosNota? Nota, IReadOnlyList<NotaVinculada> Notas,
     DateOnly FechaLimiteBaja, bool BajaEnCurso, IReadOnlyList<BajaDetalle> Bajas,
     bool PorResumen, bool ResumenEnCurso, IReadOnlyList<ResumenVinculado> Resumenes, DetraccionDetalle? Detraccion,
-    FormaPago FormaPago, decimal MontoPendiente, decimal PorCobrar, IReadOnlyList<CuotaDetalle> Cuotas)
+    FormaPago FormaPago, decimal MontoPendiente, decimal PorCobrar, IReadOnlyList<CuotaDetalle> Cuotas, decimal? TipoCambio)
 {
     /// <summary>Detalle con las notas y las comunicaciones de baja del comprobante, leídas de la base.</summary>
     public static async Task<ComprobanteDetalle> CargarAsync(Comprobante c, FacturacionDbContext db, CancellationToken ct = default)
@@ -118,7 +118,7 @@ public sealed record ComprobanteDetalle(
         c is { DetraccionCodigo: { } codigo, DetraccionPorcentaje: { } porcentaje, DetraccionMonto: { } monto, DetraccionCuenta: { } cuenta }
             ? new DetraccionDetalle(codigo, Detracciones.Buscar(codigo)?.Descripcion ?? "", porcentaje, monto, cuenta)
             : null,
-        c.FormaPago, c.MontoPendiente, CuotasDe(c, notas).Sum(q => q.PorCobrar), CuotasDe(c, notas));
+        c.FormaPago, c.MontoPendiente, CuotasDe(c, notas).Sum(q => q.PorCobrar), CuotasDe(c, notas), c.TipoCambio);
 
     /// <summary>
     /// En una factura, su cronograma vigente (con lo cobrado en cronogramas anteriores); en una nota de ajuste,
@@ -174,6 +174,16 @@ public sealed record TotalMoneda(string Moneda, decimal Total);
 public sealed record DetraccionDetalle(string Codigo, string Descripcion, decimal Porcentaje, decimal Monto, string Cuenta);
 
 public sealed record CambioCuentaDetracciones(string? Cuenta);
+
+/// <param name="Fecha">La del tipo de cambio: si es anterior a la consultada, es el último publicado.</param>
+/// <param name="Vigente">La fecha que se consultó.</param>
+public sealed record TipoCambioDetalle(DateOnly Fecha, decimal Compra, decimal Venta, OrigenTipoCambio Origen, DateOnly Vigente)
+{
+    public static TipoCambioDetalle Desde(TipoCambio t, DateOnly vigente) => new(t.Fecha, t.Compra, t.Venta, t.Origen, vigente);
+}
+
+/// <param name="Fecha">Si no se indica, hoy.</param>
+public sealed record RegistroTipoCambio(DateOnly? Fecha, decimal Compra, decimal Venta);
 
 /// <param name="ComprobanteId">La factura o la nota de ajuste (motivo 13) que fijó la cuota: su cobro se registra ahí.</param>
 /// <param name="Documento">Número de ese comprobante.</param>
@@ -416,6 +426,24 @@ public static class Endpoints
             .WithTags("Catálogos")
             .WithSummary("Registrar la cuenta de detracciones de la empresa en el Banco de la Nación (solo administradores)")
             .WithDescription("Va en cada factura sujeta a detracción. Vacía, la quita: desde entonces no se pueden emitir facturas con detracción.");
+
+        app.MapGet("/api/tipo-cambio", async (TiposDeCambio tipos, IReloj reloj, DateOnly? fecha, CancellationToken ct) =>
+                await tipos.ParaAsync(fecha ?? reloj.Hoy, ct) is { } tipo
+                    ? Results.Ok(TipoCambioDetalle.Desde(tipo, fecha ?? reloj.Hoy))
+                    : Results.NotFound())
+            .WithTags("Catálogos")
+            .WithSummary("Tipo de cambio del dólar que rige un día (hoy, si no se indica ?fecha=AAAA-MM-DD)")
+            .WithDescription("El registrado para esa fecha o, si no hay, el último publicado en los "
+                + $"{TipoCambio.DiasDeVigencia} días anteriores. El de hoy se consulta a SUNAT la primera vez y queda guardado. "
+                + "404 si no hay ninguno: un administrador lo registra con PUT /api/tipo-cambio.");
+
+        app.MapPut("/api/tipo-cambio", async (RegistroTipoCambio registro, TiposDeCambio tipos, IReloj reloj, CancellationToken ct) =>
+                TipoCambioDetalle.Desde(
+                    await tipos.RegistrarAsync(registro.Fecha ?? reloj.Hoy, registro.Compra, registro.Venta, ct), registro.Fecha ?? reloj.Hoy))
+            .RequireAuthorization(ConfiguracionSesion.PoliticaAdministrador)
+            .WithTags("Catálogos")
+            .WithSummary("Registrar a mano el tipo de cambio de un día (solo administradores)")
+            .WithDescription("Para cuando SUNAT no responde, o para corregirlo. Lo ya emitido conserva el tipo de cambio con que se emitió.");
 
         app.MapGet("/api/detracciones", () => Detracciones.Servicios)
             .WithTags("Catálogos")

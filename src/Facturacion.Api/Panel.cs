@@ -15,7 +15,9 @@ public sealed record PanelVentas(
 
 /// <param name="Comprobantes">Facturas, boletas y notas emitidas en el periodo.</param>
 /// <param name="PorMoneda">Ventas netas: las notas de crédito restan.</param>
-public sealed record PeriodoVentas(int Comprobantes, IReadOnlyList<VentasMoneda> PorMoneda);
+/// <param name="EnSoles">Todo en soles: lo vendido en dólares, al tipo de cambio de cada comprobante.</param>
+/// <param name="SinTipoCambio">Comprobantes en dólares que no tienen tipo de cambio y quedan fuera de <paramref name="EnSoles"/>.</param>
+public sealed record PeriodoVentas(int Comprobantes, IReadOnlyList<VentasMoneda> PorMoneda, decimal EnSoles, int SinTipoCambio);
 
 public sealed record VentasMoneda(string Moneda, decimal Total, decimal Igv);
 
@@ -57,7 +59,9 @@ public static class Panel
                                 && c.Estado != EstadoSunat.Rechazado && c.Estado != EstadoSunat.Anulado)
                     .GroupBy(c => new { c.FechaEmision, c.Moneda, Credito = c.Tipo == TipoComprobante.NotaCredito })
                     .Select(g => new Fila(g.Key.FechaEmision, g.Key.Moneda, g.Key.Credito, g.Count(),
-                        g.Sum(c => c.Total), g.Sum(c => c.TotalIgv)))
+                        g.Sum(c => c.Total), g.Sum(c => c.TotalIgv),
+                        g.Sum(c => c.Moneda == Monedas.Soles ? c.Total : c.Total * (c.TipoCambio ?? 0m)),
+                        g.Count(c => c.Moneda != Monedas.Soles && c.TipoCambio == null)))
                     .ToListAsync(ct);
 
                 var atencion = await db.Comprobantes.AsNoTracking()
@@ -118,7 +122,8 @@ public static class Panel
                 + "El IGV es el del periodo, sin tipo de cambio: cada moneda por separado.");
     }
 
-    private sealed record Fila(DateOnly Fecha, string Moneda, bool Credito, int Cantidad, decimal Total, decimal Igv)
+    private sealed record Fila(
+        DateOnly Fecha, string Moneda, bool Credito, int Cantidad, decimal Total, decimal Igv, decimal EnSoles, int SinTipoCambio)
     {
         public int Signo => Credito ? -1 : 1;
     }
@@ -130,6 +135,8 @@ public static class Panel
             lista.Sum(f => f.Cantidad),
             lista.GroupBy(f => f.Moneda).OrderBy(g => g.Key)
                 .Select(g => new VentasMoneda(g.Key, g.Sum(f => f.Signo * f.Total), g.Sum(f => f.Signo * f.Igv)))
-                .ToList());
+                .ToList(),
+            Montos.Redondear(lista.Sum(f => f.Signo * f.EnSoles)),
+            lista.Sum(f => f.SinTipoCambio));
     }
 }

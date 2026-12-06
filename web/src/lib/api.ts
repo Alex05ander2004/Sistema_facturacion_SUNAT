@@ -194,6 +194,8 @@ export interface ComprobanteDetalle {
    * antes, las cobradas de cronogramas anteriores. En un ajuste (motivo 13), las cuotas que informa.
    */
   cuotas: Cuota[];
+  /** En dólares: el tipo de cambio venta con que se emitió. */
+  tipoCambio: number | null;
 }
 
 export type FormaPago = "Contado" | "Credito";
@@ -209,6 +211,17 @@ export interface Cuota {
   fechaCobro: string | null;
   /** Cero si se cobró o si una nota de crédito la cubrió. */
   porCobrar: number;
+}
+
+/** Tipo de cambio del dólar en soles. */
+export interface TipoCambio {
+  /** La del tipo de cambio; si es anterior a `vigente`, es el último publicado. */
+  fecha: string;
+  compra: number;
+  venta: number;
+  origen: "Sunat" | "Manual";
+  /** La fecha consultada. */
+  vigente: string;
 }
 
 /** Servicio sujeto a detracción (Anexo 3 del SPOT, catálogo 54). */
@@ -271,6 +284,10 @@ export interface FechaPorInformar {
 export interface PeriodoVentas {
   comprobantes: number;
   porMoneda: { moneda: Moneda; total: number; igv: number }[];
+  /** Todo en soles: lo vendido en dólares, al tipo de cambio de cada comprobante. */
+  enSoles: number;
+  /** Comprobantes en dólares sin tipo de cambio, que quedan fuera de `enSoles`. */
+  sinTipoCambio: number;
 }
 
 export interface PanelVentas {
@@ -536,6 +553,21 @@ export const api = {
         method: "DELETE",
       },
     ),
+  /** El que rige hoy; null si no hay ninguno registrado ni SUNAT respondió. */
+  tipoCambio: () =>
+    pedir<TipoCambio>("/api/tipo-cambio").catch((e) => {
+      if (e instanceof ErrorApi && e.status === 404) return null;
+      throw e;
+    }),
+  registrarTipoCambio: (cuerpo: {
+    fecha: string;
+    compra: number;
+    venta: number;
+  }) =>
+    pedir<TipoCambio>("/api/tipo-cambio", {
+      method: "PUT",
+      body: JSON.stringify(cuerpo),
+    }),
   detracciones: () => pedir<ServicioDetraccion[]>("/api/detracciones"),
   cambiarCuentaDetracciones: (cuenta: string) =>
     pedir<Emisor>("/api/emisor/cuenta-detracciones", {

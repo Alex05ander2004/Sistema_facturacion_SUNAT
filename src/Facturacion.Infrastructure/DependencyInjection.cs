@@ -40,6 +40,12 @@ public static class DependencyInjection
         services.Configure<OpcionesSunat>(config.GetSection("Sunat"));
         services.AddHttpClient<IClienteSunat, ClienteSunat>((sp, http) =>
             http.Timeout = TimeSpan.FromSeconds(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpcionesSunat>>().Value.TimeoutSegundos));
+        services.AddHttpClient<IFuenteTipoCambio, FuenteTipoCambioSunat>(http =>
+        {
+            http.BaseAddress = new Uri(FuenteTipoCambioSunat.Url);
+            http.Timeout = TimeSpan.FromSeconds(5);
+        });
+        services.AddScoped<TiposDeCambio>();
         services.AddScoped<EnviarComprobante>();
         services.AddScoped<ConsultarCdr>();
         services.AddScoped<ProcesarBaja>();
