@@ -1,0 +1,3 @@
+# Aquí n8n guarda ventas_diarias.csv, la fila de cada día que lee Power BI.
+*
+!.gitignore

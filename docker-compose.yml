@@ -61,5 +61,43 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
 
+  # Automatización con n8n: resumen diario de ventas y alerta de pendientes por Telegram.
+  # Se suma a la demo con --profile automatizacion; sin ese perfil no arranca.
+  n8n:
+    image: n8nio/n8n:3.5.4
+    profiles: ["automatizacion"]
+    entrypoint: ["tini", "--", "sh", "/n8n/iniciar.sh"]
+    environment:
+      GENERIC_TIMEZONE: "America/Lima"
+      TZ: "America/Lima"
+      N8N_DEFAULT_LOCALE: "es"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # Cifra las credenciales guardadas en n8n. Como CLAVE_JWT: en un servidor real, un valor propio y secreto.
+      N8N_ENCRYPTION_KEY: "${N8N_ENCRYPTION_KEY:-solo-local-docker-no-usar-en-produccion}"
+      # Cuenta del editor, solo para probar en tu máquina: demo@n8n.local / Demo-n8n-2026.
+      N8N_INSTANCE_OWNER_MANAGED_BY_ENV: "true"
+      N8N_INSTANCE_OWNER_EMAIL: "demo@n8n.local"
+      N8N_INSTANCE_OWNER_FIRST_NAME: "Demo"
+      N8N_INSTANCE_OWNER_LAST_NAME: "Facturación"
+      N8N_INSTANCE_OWNER_PASSWORD_HASH: "$$2a$$10$$.Yu90ZdDL11CfuqZSMuga.eJue4xh.fRIc9pV7dAaXActcyic5BAG"
+      # Los flujos leen de aquí la dirección de la API, la cuenta de solo consulta y el chat de Telegram.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      FACTURACION_API_URL: "http://api:8080"
+      FACTURACION_CORREO: "${FACTURACION_CORREO:-n8n@demo.pe}"
+      FACTURACION_CLAVE: "${FACTURACION_CLAVE:-solo-lectura-2026}"
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+      # El token del bot no se guarda en los flujos: n8n lo pone en la credencial de Telegram al usarla.
+      CREDENTIALS_OVERWRITE_DATA: '{"telegramApi":{"accessToken":"${TELEGRAM_BOT_TOKEN:-}"}}'
+      # El resumen diario agrega su fila a /datos/ventas_diarias.csv, que es n8n/datos en tu disco.
+      N8N_RESTRICT_FILE_ACCESS_TO: "/datos"
+    volumes:
+      - ./n8n:/n8n:ro
+      - ./n8n/datos:/datos
+      - n8n:/home/node/.n8n
+    ports:
+      - "127.0.0.1:5678:5678"
+
 volumes:
   datos:
+  n8n:

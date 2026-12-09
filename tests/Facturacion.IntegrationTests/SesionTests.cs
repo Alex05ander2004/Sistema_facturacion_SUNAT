@@ -83,6 +83,24 @@ public class SesionTests(ApiDePrueba api)
     }
 
     [Fact]
+    public async Task Una_cuenta_de_consulta_lee_pero_no_emite_ni_cambia_nada()
+    {
+        using var admin = await api.ClienteConSesionAsync();
+        var (_, correo, clave) = await api.CrearUsuarioAsync(admin, "Consulta");
+        using var consulta = await api.ClienteConSesionAsync(correo, clave);
+
+        Assert.Equal(HttpStatusCode.OK, (await consulta.GetAsync("/api/panel")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await consulta.GetAsync("/api/comprobantes")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await consulta.GetAsync("/api/resumenes/por-informar")).StatusCode);
+        var emitir = await consulta.PostAsJsonAsync("/api/comprobantes",
+            new { serie = "F001", clienteId = 1, items = new[] { new { productoId = 1, cantidad = 1 } } });
+        Assert.Equal(HttpStatusCode.Forbidden, emitir.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await consulta.PostAsJsonAsync("/api/clientes", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await consulta.PostAsync("/api/comprobantes/1/enviar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await consulta.GetAsync("/api/usuarios")).StatusCode);
+    }
+
+    [Fact]
     public async Task Desactivar_una_cuenta_corta_su_sesion_abierta_y_no_la_deja_volver()
     {
         using var admin = await api.ClienteConSesionAsync();

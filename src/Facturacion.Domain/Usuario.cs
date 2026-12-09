@@ -8,6 +8,11 @@ public enum RolUsuario
     Operador,
     /// <summary>Todo lo del operador y además administra los usuarios.</summary>
     Administrador,
+    /// <summary>
+    /// Solo lee: no emite, no envía ni cambia nada. Pensado para integraciones como n8n,
+    /// que guardan la clave en otra herramienta: si se filtra, no sirve para emitir.
+    /// </summary>
+    Consulta,
 }
 
 /// <summary>

@@ -4,7 +4,7 @@
 
 API en .NET para emitir facturas y boletas electrónicas de Perú. Calcula el IGV, asigna el número correlativo de cada serie, genera el XML en formato UBL 2.1 según la guía de SUNAT, lo firma digitalmente y lo envía a SUNAT, guardando la constancia de recepción (CDR). También genera la representación impresa en PDF con código QR.
 
-> Estado: **etapas 1 a 21 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones, ventas al crédito en cuotas con su cobranza y ajustes, tipo de cambio del dólar y bonificaciones (operaciones gratuitas). Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
+> Estado: **etapas 1 a 22 completas**: emisión, firma, envío al servicio beta de SUNAT, PDF, interfaz web, inicio de sesión, pruebas de integración, consulta de CDR, notas de crédito (anulación, devolución y descuento) y de débito, comunicación de baja, resumen diario para anular boletas, ventas en dólares, operaciones exoneradas e inafectas, envío de boletas por resumen diario, panel de inicio con las ventas, detracciones, ventas al crédito en cuotas con su cobranza y ajustes, tipo de cambio del dólar, bonificaciones (operaciones gratuitas) y automatización con n8n (resumen diario y alertas por Telegram, datos para Power BI). Ver [Hoja de ruta](#hoja-de-ruta) para lo que sigue.
 
 Para probarlo sin instalar nada más que Docker, ver [Demo en un comando](#demo-en-un-comando).
 
@@ -98,6 +98,7 @@ Abre <http://localhost:3000>. La pantalla de ingreso muestra la cuenta de demost
 - El beta a veces responde HTTP 401 cuando recibe varios envíos seguidos. El comprobante sigue Pendiente y el envío automático lo reintenta al minuto; no hace falta hacer nada.
 - La base de la demo usa el puerto 5434, el mismo que la de desarrollo: detén una antes de levantar la otra.
 - Para borrar todo, datos incluidos: `docker compose --profile completo down -v`.
+- Para sumar los flujos de n8n que avisan por Telegram, ver [Automatización con n8n](#automatización-con-n8n).
 
 La clave de tokens y la cuenta que trae el `docker-compose.yml` son solo para uso local. En un servidor define `CLAVE_JWT`, `ADMIN_CORREO` y `ADMIN_CLAVE` como variables de entorno.
 
@@ -155,7 +156,7 @@ Todos los endpoints piden un token, salvo `/api/auth/ingresar`, `/api/emisor`, `
 - Contraseñas con PBKDF2 (hasher de ASP.NET Core Identity), mínimo 10 caracteres.
 - Tras 5 intentos fallidos la cuenta se bloquea 15 minutos. Además, la API acepta como máximo 20 intentos de ingreso por minuto desde una misma dirección (configurable).
 - Cambiar la contraseña o desactivar una cuenta cierra sus sesiones al instante: cada token lleva un sello que la API compara con la base en cada pedido.
-- Dos roles: **Operador** (emite, envía, registra clientes y productos) y **Administrador** (además gestiona usuarios).
+- Tres roles: **Operador** (emite, envía, registra clientes y productos), **Administrador** (además gestiona usuarios) y **Consulta** (solo lee: cualquier pedido que no sea `GET` le responde 403). Consulta es para integraciones como [n8n](#automatización-con-n8n), que guardan la clave en otra herramienta.
 
 | Clave | Valor por defecto | Para qué |
 |---|---|---|
@@ -319,6 +320,55 @@ Una factura se paga al contado o al crédito en cuotas, cada una con su monto y 
 - **Ajuste de cuotas (motivo 13).** Para cambiar montos o fechas de lo que falta cobrar se emite una nota de crédito con importes en cero y el nuevo cronograma (`PaymentTerms` con el nuevo monto neto pendiente y las cuotas). Sus cuotas suman lo que falta cobrar y reemplazan a las que no se cobraron; lo cobrado antes queda como historia. La web la abre desde "Cambiar cuotas o fechas", con el cronograma vigente ya cargado. Si la nota se rechaza o se da de baja, vuelve a regir el cronograma anterior.
 - El servicio beta de SUNAT aceptó facturas al crédito de una y dos cuotas, también una con detracción, una nota de ajuste que pasa dos cuotas a tres y una devolución sobre una factura al crédito, con código 0 y sin observaciones.
 
+## Automatización con n8n
+
+Dos flujos de [n8n](https://n8n.io) usan la API como lo haría cualquier otra herramienta: inician sesión, leen el panel y avisan por Telegram. No emiten ni cambian nada: entran con una cuenta de **solo consulta**.
+
+![El flujo Alerta de pendientes en el editor de n8n, con cada paso en verde tras ejecutarse](docs/capturas/n8n-flujo.png)
+
+**Resumen diario de ventas.** Todos los días a las 7 p. m., hora de Lima:
+
+1. Inicia sesión en la API y lee el panel de inicio.
+2. Manda por Telegram lo vendido hoy y en el mes (en soles, en dólares y todo en soles), lo que falta cobrar con las próximas cuotas y lo pendiente con SUNAT.
+3. Agrega la fila del día a `n8n/datos/ventas_diarias.csv`: fecha, comprobantes, ventas e IGV en soles y en dólares, total en soles y lo que falta cobrar en cada moneda. Si corre dos veces el mismo día, reemplaza la fila en vez de duplicarla.
+
+**Alerta de pendientes.** Cada 30 minutos revisa lo que falta atender: comprobantes rechazados, con error o sin enviar, y boletas de días anteriores que no se informaron en el resumen diario. Si todo está al día, termina sin escribir. Si hay algo nuevo, manda un solo mensaje con el número de cada comprobante, lo que respondió SUNAT y qué hacer.
+
+- **Solo lo nuevo.** El paso "Quitar lo ya avisado" recuerda cada aviso: el mismo problema no se repite cada media hora. Un comprobante vuelve a avisar si cambia de estado, y unas boletas, cuando llega el último día de su plazo.
+- **Sin falsas alarmas.** Una factura recién emitida sale sola en segundos: solo avisa si ya falló un intento de envío o es de un día anterior. Las boletas de hoy tampoco, porque se informan mañana.
+
+<img src="docs/capturas/n8n-telegram.png" width="380" alt="Mensajes del bot en Telegram: el resumen de ventas del día y una alerta de una factura que no llegó a SUNAT">
+
+### Cómo levantarlo
+
+1. **Crea el bot.** En Telegram, escribe a [@BotFather](https://t.me/BotFather), manda `/newbot` y sigue los pasos. Al final te da un token como `123456789:AA...`.
+2. **Escríbele.** Abre tu bot y mándale cualquier mensaje: un bot no puede escribir primero.
+3. **Configura.** Copia [`.env.example`](.env.example) como `.env` en la misma carpeta (git no lo sube) y pega el token en `TELEGRAM_BOT_TOKEN`.
+4. **Saca tu chat id.** Abre `https://api.telegram.org/bot<tu token>/getUpdates` en el navegador: es el número que aparece en `"chat":{"id":...}`. Pégalo en `TELEGRAM_CHAT_ID`.
+5. **Levanta la demo con n8n:**
+
+   ```powershell
+   docker compose --profile completo --profile automatizacion up --build
+   ```
+
+6. **Ábrelo.** Entra a <http://localhost:5678> con `demo@n8n.local` / `Demo-n8n-2026`. Los dos flujos ya están importados y publicados: corren solos según su horario. Para verlos funcionar sin esperar, abre uno y pulsa **Execute**.
+
+Sin el perfil `automatizacion`, n8n no arranca y la demo queda igual que antes. Si cambias el `.env` con n8n ya levantado, recréalo con `docker compose --profile completo --profile automatizacion up -d n8n`.
+
+### Dónde queda cada cosa
+
+| Qué | Dónde | Por qué |
+|---|---|---|
+| Los flujos | [`n8n/flujos`](n8n/flujos), en JSON | Se importan solos la primera vez; en otro n8n, con **Import from file** |
+| Token del bot | `.env`, en `TELEGRAM_BOT_TOKEN` | n8n lo pone en la credencial "Bot de Telegram" al usarla (`CREDENTIALS_OVERWRITE_DATA`). Ni los flujos ni la credencial importada lo traen |
+| Chat de Telegram, dirección y cuenta de la API | `.env` y `docker-compose.yml` | Los flujos los leen como variables de entorno (`$env.TELEGRAM_CHAT_ID`) |
+| Cuenta de la API | `n8n@demo.pe` / `solo-lectura-2026`, rol Consulta | La demo la crea al arrancar. Puede leer el panel y los comprobantes; si alguien se la lleva, no sirve para emitir |
+| Las filas para Power BI | `n8n/datos/ventas_diarias.csv` | Carpeta compartida con el contenedor; git la ignora |
+
+La cuenta del editor, la clave de cifrado de n8n y la cuenta de la API son solo para probar en tu máquina, como las de la API. En un servidor define `N8N_ENCRYPTION_KEY`, `FACTURACION_CORREO` y `FACTURACION_CLAVE`, y cambia la cuenta del editor.
+
+**Power BI.** En **Obtener datos > Texto/CSV**, elige `n8n/datos/ventas_diarias.csv`. La fecha va como `AAAA-MM-DD` y los montos con punto decimal; si tu Windows usa coma decimal y Power BI lee mal los montos, en **Transformar datos** cambia el tipo de esas columnas con **Usar configuración regional > Inglés (Estados Unidos)**. Con **Actualizar** toma las filas nuevas.
+
 ## Endpoints
 
 | Método | Ruta | Qué hace |
@@ -412,6 +462,7 @@ POST /api/comprobantes/5/notas-debito
 - [x] **Etapa 19: notas de crédito sobre ventas al crédito.** Las notas rebajan lo que falta cobrar y la nota de ajuste (motivo 13) cambia montos y fechas de las cuotas, con importes en cero. Probado contra el servicio beta.
 - [x] **Etapa 20: tipo de cambio.** El tipo de cambio venta del día, consultado a SUNAT o registrado a mano, queda en cada venta en dólares: habilita boletas en dólares sin documento y detracciones en dólares, y el panel suma en soles. Probado contra el servicio beta.
 - [x] **Etapa 21: operaciones gratuitas.** Productos de regalo (bonificaciones) con su valor referencial, fuera del total, en facturas, boletas, notas y el resumen diario. Probado contra el servicio beta.
+- [x] **Etapa 22: automatización con n8n.** Resumen diario de ventas y alerta de pendientes por Telegram, con una fila por día en un CSV para Power BI, sobre una cuenta nueva de solo consulta. n8n se suma a la demo con su propio perfil de Docker.
 - [ ] **Ideas para seguir:** detracciones por venta de bienes, exportaciones e IVAP.
 
 Alcance actual: ventas internas gravadas, exoneradas o inafectas, en soles o dólares, con bonificaciones gratuitas. Quedan fuera, por ahora, los retiros gratuitos distintos de la bonificación (premios, donaciones, publicidad), las exportaciones, el IVAP, los descuentos, las notas de crédito por corrección, bonificación o ajuste (motivos 03, 08, 09 y 10), los descuentos por nota sobre boletas, la modificación de boletas ya informadas por resumen (estado 2) y monedas distintas de soles y dólares.

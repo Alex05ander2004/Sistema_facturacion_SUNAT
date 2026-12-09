@@ -37,7 +37,13 @@ async function Datos() {
         </div>
         <div>
           <dt className="etiqueta">Rol</dt>
-          <dd>{u.rol === "Administrador" ? "Administrador: también gestiona usuarios" : "Operador"}</dd>
+          <dd>
+            {u.rol === "Administrador"
+              ? "Administrador: también gestiona usuarios"
+              : u.rol === "Consulta"
+                ? "Consulta: solo mira, no emite ni cambia nada"
+                : "Operador"}
+          </dd>
         </div>
         <div>
           <dt className="etiqueta">La sesión vence</dt>

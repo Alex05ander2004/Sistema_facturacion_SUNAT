@@ -60,10 +60,20 @@ public static class DatosDemo
     /// y operaciones exoneradas e inafectas. Se emiten como cualquier otro (número, XML y firma) y quedan pendientes:
     /// el envío automático los manda al servicio beta de SUNAT en cuanto arranca. Solo si aún no hay comprobantes.
     /// </summary>
+    /// <summary>Cuenta de solo consulta que usa n8n en la demostración. Como la del administrador, es pública: solo para probar.</summary>
+    public const string CorreoConsulta = "n8n@demo.pe";
+    public const string ClaveConsulta = "solo-lectura-2026";
+
     public static async Task SembrarComprobantesAsync(IServiceProvider servicios, CancellationToken ct = default)
     {
         using var scope = servicios.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FacturacionDbContext>();
+
+        // Cuenta de solo consulta para la automatización con n8n (perfil "automatizacion" del docker-compose).
+        if (!await db.Usuarios.AnyAsync(u => u.Correo == CorreoConsulta, ct))
+            await scope.ServiceProvider.GetRequiredService<Autenticacion>()
+                .CrearUsuarioAsync("n8n (solo consulta)", CorreoConsulta, RolUsuario.Consulta, ClaveConsulta, ct);
+
         if (await db.Comprobantes.AnyAsync(ct)) return;
 
         var productos = await db.Productos.ToDictionaryAsync(p => p.Codigo, p => p.Id, ct);

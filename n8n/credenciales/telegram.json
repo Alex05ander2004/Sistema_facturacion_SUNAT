@@ -1,0 +1,8 @@
+[
+  {
+    "id": "telegramDemo0001",
+    "name": "Bot de Telegram (token desde .env)",
+    "type": "telegramApi",
+    "data": { "accessToken": "" }
+  }
+]

@@ -1,0 +1,418 @@
+{
+  "id": "alertaPendientesSunat",
+  "name": "Alerta de pendientes",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Alerta de pendientes\nCada 30 minutos revisa lo que falta atender con SUNAT: rechazados, con error, por enviar y boletas sin informar.\nAvisa por Telegram **solo lo nuevo**, con el número de comprobante y qué hacer. Lo ya avisado no se repite.",
+        "height": 200,
+        "width": 980,
+        "color": 7
+      },
+      "id": "73bd05c8-dbf8-55b6-83f1-63e555f7fa14",
+      "name": "Nota: qué hace",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "5f88dd56-6927-50d6-8677-2bb8f71f1502",
+      "name": "Cada 30 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FACTURACION_API_URL }}/api/auth/ingresar",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ correo: $env.FACTURACION_CORREO, clave: $env.FACTURACION_CLAVE }) }}",
+        "options": {}
+      },
+      "id": "dc128613-56e1-5433-aca5-23c1a68e4527",
+      "name": "Iniciar sesión en la API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.FACTURACION_API_URL }}/api/panel",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "81008f27-54bf-5c84-833c-4369ec5eb681",
+      "name": "Leer el panel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "00945049-4e9f-545c-a81c-9d8f686e3acc",
+              "leftValue": "={{ $json.atencion.rechazados + $json.atencion.conError + $json.atencion.pendientes + $json.atencion.boletasPorInformar }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a4ed2fe9-637f-55a6-bbb3-f8c17d4eac0d",
+      "name": "¿Hay algo que atender?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Una consulta por cada estado que necesita atención.\nreturn ['Rechazado', 'Error', 'Pendiente'].map((estado) => ({ json: { estado } }));\n"
+      },
+      "id": "c30d9c20-7535-5c7f-b1de-406713d4825f",
+      "name": "Estados a revisar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.FACTURACION_API_URL }}/api/comprobantes?estado={{ $json.estado }}&tamano=100",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Iniciar sesión en la API').first().json.token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2ca6e728-2dd8-55ba-a2bc-041ea402245a",
+      "name": "Buscar por estado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.FACTURACION_API_URL }}/api/comprobantes/{{ $json.id ?? 0 }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Iniciar sesión en la API').first().json.token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "406ba31f-adc3-5107-9365-dcfd7b86f032",
+      "name": "Ver el detalle",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.FACTURACION_API_URL }}/api/resumenes/por-informar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Iniciar sesión en la API').first().json.token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "241d2706-ac87-5b81-a3d3-90984917d27d",
+      "name": "Boletas por informar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const dinero = (moneda, monto) => (moneda === 'USD' ? 'US$ ' : 'S/ ')\n  + Number(monto).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\nconst fecha = (iso, opciones = { day: 'numeric', month: 'long' }) =>\n  new Date(iso + 'T12:00:00').toLocaleDateString('es-PE', opciones);\nconst html = (texto) => String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;\n\n// Arma un aviso por cada cosa que atender. La \"clave\" identifica el aviso: si ya se mandó antes, no se repite.\nconst hoy = $('Leer el panel').first().json.hoy;\nconst comprobantes = $('Ver el detalle').all().map((i) => i.json).filter((c) => c.id);\nconst avisos = [];\n\nfor (const c of comprobantes) {\n  const quien = `<b>${c.numero}</b>, ${html(c.clienteRazonSocial)}, ${dinero(c.moneda, c.total)}`;\n  const respuesta = c.sunat.codigo ? `código ${c.sunat.codigo}: ${html(c.sunat.descripcion ?? '')}` : html(c.sunat.descripcion ?? '');\n\n  if (c.estado === 'Rechazado') {\n    avisos.push({ clave: `${c.id}-rechazado`, texto: `${quien}\\nSUNAT lo rechazó (${respuesta}).\\n`\n      + 'Qué hacer: no vale como comprobante. Corrige lo que indica SUNAT y emite uno nuevo.' });\n  } else if (c.estado === 'Error') {\n    const queHacer = c.porResumen\n      ? 'Qué hacer: va en un resumen diario que falló. En Resúmenes, pulsa Informar ahora para su fecha.'\n      : 'Qué hacer: el sistema lo reintenta solo. Si sigue así, abre el comprobante y pulsa Enviar a SUNAT.';\n    avisos.push({ clave: `${c.id}-error`, texto: `${quien}\\nNo llegó a SUNAT (${respuesta}).\\n${queHacer}` });\n  } else if (c.estado === 'Pendiente' && !c.porResumen && (c.sunat.intentos > 0 || c.fechaEmision < hoy)) {\n    // Uno recién emitido sale solo en segundos: solo avisa si ya falló un intento o es de un día anterior.\n    const detalle = c.sunat.intentos > 0 ? `tras ${plural(c.sunat.intentos, 'intento', 'intentos')}` : `desde el ${fecha(c.fechaEmision)}`;\n    const motivo = c.sunat.descripcion ? `: ${respuesta}` : '';\n    avisos.push({ clave: `${c.id}-pendiente`, texto: `${quien}\\nSigue sin enviarse a SUNAT ${detalle}${motivo}.\\n`\n      + 'Qué hacer: abre el comprobante y pulsa Enviar a SUNAT. Si falla, revisa la conexión con SUNAT.' });\n  }\n}\n\n// Las boletas de hoy se informan mañana en el resumen diario; las de días anteriores ya deberían estar informadas.\nfor (const b of $('Boletas por informar').all().map((i) => i.json).filter((b) => b.fechaEmision && b.fechaEmision < hoy)) {\n  const cantidad = b.pendientes + b.conError;\n  const ultimoDia = b.fechaLimite <= hoy;\n  avisos.push({\n    clave: `boletas-${b.fechaEmision}-${ultimoDia ? 'ultimo-dia' : 'aviso'}`,\n    texto: `<b>${plural(cantidad, 'boleta', 'boletas')} del ${fecha(b.fechaEmision)}</b> sin informar a SUNAT.\\n`\n      + `Plazo: hasta el ${fecha(b.fechaLimite)}${ultimoDia ? ', es hoy' : ''}.\\n`\n      + 'Qué hacer: en Resúmenes, pulsa Informar ahora para esa fecha.',\n  });\n}\n\nreturn avisos.map((json) => ({ json }));\n"
+      },
+      "id": "e16a87c1-dafe-50b2-a5e5-3b6f82c16882",
+      "name": "Armar los avisos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsWithAlreadySeenKeyValues",
+        "dedupeValue": "={{ $json.clave }}",
+        "options": {}
+      },
+      "id": "db23ba23-8ec7-56b6-ab83-d94e6b250b23",
+      "name": "Quitar lo ya avisado",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Todo lo nuevo en un solo mensaje.\nconst avisos = $input.all().map((i) => i.json.texto);\nconst titulo = avisos.length === 1 ? 'Hay algo nuevo por atender' : `Hay ${avisos.length} cosas nuevas por atender`;\nreturn [{ json: { mensaje: `<b>${titulo} en la facturación</b>\\n\\n${avisos.join('\\n\\n')}` } }];\n"
+      },
+      "id": "757748fd-90d8-5402-8ddb-e9ac7977d758",
+      "name": "Juntar en un mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.mensaje }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "413f5cc9-d7c6-5407-a740-afbf6f27c3f9",
+      "name": "Avisar por Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2420,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegramDemo0001",
+          "name": "Bot de Telegram (token desde .env)"
+        }
+      },
+      "webhookId": "be9a55c3-120f-52dd-b6fc-77f14d351a84"
+    },
+    {
+      "parameters": {},
+      "id": "3180d61d-382b-50eb-9614-4a8a9c07fcc1",
+      "name": "Todo en orden",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        220
+      ]
+    }
+  ],
+  "connections": {
+    "Cada 30 minutos": {
+      "main": [
+        [
+          {
+            "node": "Iniciar sesión en la API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iniciar sesión en la API": {
+      "main": [
+        [
+          {
+            "node": "Leer el panel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer el panel": {
+      "main": [
+        [
+          {
+            "node": "¿Hay algo que atender?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estados a revisar": {
+      "main": [
+        [
+          {
+            "node": "Buscar por estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar por estado": {
+      "main": [
+        [
+          {
+            "node": "Ver el detalle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver el detalle": {
+      "main": [
+        [
+          {
+            "node": "Boletas por informar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Boletas por informar": {
+      "main": [
+        [
+          {
+            "node": "Armar los avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar los avisos": {
+      "main": [
+        [
+          {
+            "node": "Quitar lo ya avisado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quitar lo ya avisado": {
+      "main": [
+        [
+          {
+            "node": "Juntar en un mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar en un mensaje": {
+      "main": [
+        [
+          {
+            "node": "Avisar por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay algo que atender?": {
+      "main": [
+        [
+          {
+            "node": "Estados a revisar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Todo en orden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Lima",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "tags": []
+}

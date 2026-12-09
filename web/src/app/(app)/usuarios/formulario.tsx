@@ -32,6 +32,7 @@ export function FormularioUsuario() {
         <select id="rol" name="rol" className="campo" defaultValue={v.rol ?? "Operador"}>
           <option value="Operador">Operador: emite comprobantes</option>
           <option value="Administrador">Administrador: además gestiona usuarios</option>
+          <option value="Consulta">Consulta: solo mira, para integraciones como n8n</option>
         </select>
       </div>
       <div>

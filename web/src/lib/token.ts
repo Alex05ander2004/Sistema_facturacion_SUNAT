@@ -5,7 +5,7 @@
  */
 export const COOKIE_SESION = "sesion";
 
-export type Rol = "Operador" | "Administrador";
+export type Rol = "Operador" | "Administrador" | "Consulta";
 
 export interface DatosToken {
   id: number;

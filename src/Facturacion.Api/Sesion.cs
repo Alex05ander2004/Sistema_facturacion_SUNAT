@@ -127,8 +127,12 @@ public static class ConfiguracionSesion
         });
 
         services.AddAuthorizationBuilder()
-            // Todo endpoint pide sesión salvo los marcados con AllowAnonymous.
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            // Todo endpoint pide sesión salvo los marcados con AllowAnonymous. Una cuenta de consulta
+            // solo puede leer (GET): cualquier otra cosa le responde 403. Lo de administradores ya la excluye.
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser()
+                .RequireAssertion(ctx => !ctx.User.IsInRole(nameof(RolUsuario.Consulta))
+                    || ctx.Resource is HttpContext http && (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)))
+                .Build())
             .AddPolicy(PoliticaAdministrador, p => p.RequireRole(nameof(RolUsuario.Administrador)));
 
         // Frena la adivinanza de contraseñas desde una misma dirección. El bloqueo por cuenta

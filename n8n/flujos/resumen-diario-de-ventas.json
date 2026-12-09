@@ -1,0 +1,297 @@
+{
+  "id": "resumenDiarioVentas",
+  "name": "Resumen diario de ventas",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Resumen diario de ventas\nTodos los días a las 7 p. m. (hora de Lima) lee el panel de la API con la cuenta de solo consulta y:\n- agrega la fila del día a **ventas_diarias.csv** (n8n/datos), que lee Power BI;\n- manda el resumen por Telegram.",
+        "height": 200,
+        "width": 760,
+        "color": 7
+      },
+      "id": "73bd05c8-dbf8-55b6-83f1-63e555f7fa14",
+      "name": "Nota: qué hace",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 19
+            }
+          ]
+        }
+      },
+      "id": "ca122588-0b39-50d7-a24d-919fd3aeecdc",
+      "name": "Todos los días a las 7 p. m.",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FACTURACION_API_URL }}/api/auth/ingresar",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ correo: $env.FACTURACION_CORREO, clave: $env.FACTURACION_CLAVE }) }}",
+        "options": {}
+      },
+      "id": "dc128613-56e1-5433-aca5-23c1a68e4527",
+      "name": "Iniciar sesión en la API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.FACTURACION_API_URL }}/api/panel",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "81008f27-54bf-5c84-833c-4369ec5eb681",
+      "name": "Leer el panel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const dinero = (moneda, monto) => (moneda === 'USD' ? 'US$ ' : 'S/ ')\n  + Number(monto).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\nconst fecha = (iso, opciones = { day: 'numeric', month: 'long' }) =>\n  new Date(iso + 'T12:00:00').toLocaleDateString('es-PE', opciones);\nconst html = (texto) => String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;\n\n// El panel de la API trae lo vendido hoy y en el mes, lo que falta atender y lo que falta cobrar.\nconst p = $input.first().json;\n\nfunction periodo(titulo, d) {\n  if (d.comprobantes === 0) return `<b>${titulo}</b>\\nSin ventas.`;\n  const lineas = [`<b>${titulo}</b>: ${plural(d.comprobantes, 'comprobante', 'comprobantes')}`];\n  for (const m of d.porMoneda) lineas.push(`${dinero(m.moneda, m.total)}, IGV ${dinero(m.moneda, m.igv)}`);\n  if (d.porMoneda.some((m) => m.moneda !== 'PEN')) lineas.push(`Todo en soles: ${dinero('PEN', d.enSoles)}`);\n  if (d.sinTipoCambio > 0) lineas.push(`(${plural(d.sinTipoCambio, 'venta', 'ventas')} en dólares sin tipo de cambio, fuera de esa suma)`);\n  return lineas.join('\\n');\n}\n\nconst porCobrar = p.porCobrar.porMoneda;\nconst cobrar = ['<b>Por cobrar</b>'];\nif (porCobrar.length === 0) cobrar.push('Nada: todas las cuotas están cobradas.');\nfor (const m of porCobrar) {\n  cobrar.push(`${dinero(m.moneda, m.pendiente)} en ${plural(m.cuotas, 'cuota', 'cuotas')}`\n    + (m.vencido > 0 ? `, de eso vencido ${dinero(m.moneda, m.vencido)}` : ''));\n}\nfor (const q of p.porCobrar.proximas.slice(0, 3)) {\n  const cuando = q.vencimiento < p.hoy ? 'venció' : 'vence';\n  cobrar.push(`${q.numero}, ${html(q.cliente)}: ${dinero(q.moneda, q.monto)}, ${cuando} el ${fecha(q.vencimiento)}`);\n}\n\nconst a = p.atencion;\nconst pendientes = [\n  [a.rechazados, 'rechazado', 'rechazados'],\n  [a.conError, 'con error', 'con error'],\n  [a.pendientes, 'por enviar', 'por enviar'],\n  [a.boletasPorInformar, 'boleta por informar', 'boletas por informar'],\n].filter(([n]) => n > 0).map(([n, uno, varios]) => plural(n, uno, varios));\nconst sunat = pendientes.length === 0\n  ? 'Con SUNAT, todo al día.'\n  : `<b>Por atender con SUNAT</b>: ${pendientes.join(', ')}.`;\n\nconst mensaje = [\n  `<b>Resumen de ventas del ${fecha(p.hoy, { weekday: 'long', day: 'numeric', month: 'long' })}</b>`,\n  periodo('Hoy', p.dia),\n  periodo('En el mes', p.mes),\n  cobrar.join('\\n'),\n  sunat,\n].join('\\n\\n');\n\n// La fila del día para el CSV que lee Power BI: montos con punto decimal, sin símbolos.\nconst moneda = (lista, codigo) => lista.find((m) => m.moneda === codigo) ?? { total: 0, igv: 0, pendiente: 0 };\nconst fila = {\n  fecha: p.hoy,\n  comprobantes: p.dia.comprobantes,\n  ventas_soles: moneda(p.dia.porMoneda, 'PEN').total,\n  igv_soles: moneda(p.dia.porMoneda, 'PEN').igv,\n  ventas_dolares: moneda(p.dia.porMoneda, 'USD').total,\n  igv_dolares: moneda(p.dia.porMoneda, 'USD').igv,\n  ventas_total_en_soles: p.dia.enSoles,\n  por_cobrar_soles: moneda(porCobrar, 'PEN').pendiente,\n  por_cobrar_dolares: moneda(porCobrar, 'USD').pendiente,\n};\n\nreturn [{ json: { mensaje, fila } }];\n"
+      },
+      "id": "4a5e3d30-5dbd-5659-b95e-96d395e447b4",
+      "name": "Armar el resumen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "/datos/ventas_diarias.csv",
+        "options": {}
+      },
+      "id": "808d39db-88e9-56ee-b8a8-3ebd88be04ed",
+      "name": "Leer el CSV anterior",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "4187a8b1-7afd-52ac-acc1-39eb2c1fbaa6",
+      "name": "Extraer sus filas",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Las filas que ya tenía el CSV (si existía), sin la de hoy: así correr el flujo dos veces el mismo día no la duplica.\nconst hoy = $('Armar el resumen').first().json.fila;\nconst filas = $input.all().map((i) => i.json).filter((f) => f.fecha && f.fecha !== hoy.fecha);\nfilas.push(hoy);\nfilas.sort((x, y) => x.fecha.localeCompare(y.fecha));\nreturn filas.map((json) => ({ json }));\n"
+      },
+      "id": "82130f13-457f-5809-9a9c-4f104a451df3",
+      "name": "Agregar la fila de hoy",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "fileName": "ventas_diarias.csv"
+        }
+      },
+      "id": "ccf4f872-f85f-51d7-af4c-50ddcbaf9129",
+      "name": "Convertir a CSV",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "/datos/ventas_diarias.csv",
+        "options": {}
+      },
+      "id": "0db49f16-a481-53c0-834a-7ca6a21c2f00",
+      "name": "Guardar ventas_diarias.csv",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.mensaje }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "e859987e-b5b3-51c9-a07b-93e18057a0d3",
+      "name": "Enviar a Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        220
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegramDemo0001",
+          "name": "Bot de Telegram (token desde .env)"
+        }
+      },
+      "webhookId": "38df260a-f78f-5e6b-9248-def4a5efe193"
+    }
+  ],
+  "connections": {
+    "Todos los días a las 7 p. m.": {
+      "main": [
+        [
+          {
+            "node": "Iniciar sesión en la API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iniciar sesión en la API": {
+      "main": [
+        [
+          {
+            "node": "Leer el panel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer el panel": {
+      "main": [
+        [
+          {
+            "node": "Armar el resumen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar el resumen": {
+      "main": [
+        [
+          {
+            "node": "Leer el CSV anterior",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Enviar a Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer el CSV anterior": {
+      "main": [
+        [
+          {
+            "node": "Extraer sus filas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer sus filas": {
+      "main": [
+        [
+          {
+            "node": "Agregar la fila de hoy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agregar la fila de hoy": {
+      "main": [
+        [
+          {
+            "node": "Convertir a CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convertir a CSV": {
+      "main": [
+        [
+          {
+            "node": "Guardar ventas_diarias.csv",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Lima",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "tags": []
+}
